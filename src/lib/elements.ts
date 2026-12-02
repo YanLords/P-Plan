@@ -43,6 +43,17 @@ export interface PElement {
   notes?: string;
 }
 
+/** Publication terrain : état du plan sur le backend VPS. */
+export interface RemoteRef {
+  /** identifiant du plan côté serveur (stable d'un envoi à l'autre) */
+  id: string;
+  /** jeton du QR code : accès en lecture seule à la page terrain */
+  share: string;
+  /** URL complète encodée dans le QR (elle ne dépend plus des réglages après coup) */
+  url: string;
+  published: boolean;
+}
+
 export interface Plan {
   version: 1;
   titre: string;
@@ -53,6 +64,7 @@ export interface Plan {
   zoom: number;
   base: 'osm' | 'sat';
   elements: PElement[];
+  remote?: RemoteRef;
 }
 
 export const KIND_META: Record<
@@ -156,11 +168,24 @@ export const KNOWN_KINDS = Object.keys(KIND_META) as Kind[];
 
 /** Un plan relu peut venir d'une version antérieure : on écarte les types disparus. */
 export function sanitizePlan(p: Plan): Plan {
-  return {
+  const plan: Plan = {
     ...p,
     site: String(p.site ?? ''),
     elements: (p.elements ?? []).filter((el) => !!el && KNOWN_KINDS.includes(el.kind)),
   };
+  const remote = sanitizeRemote(p.remote);
+  if (remote) plan.remote = remote;
+  else delete plan.remote;
+  return plan;
+}
+
+function sanitizeRemote(raw: unknown): RemoteRef | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<RemoteRef>;
+  const id = String(r.id ?? '').trim();
+  const share = String(r.share ?? '').trim();
+  if (!id || !share) return null;
+  return { id, share, url: String(r.url ?? ''), published: r.published === true };
 }
 
 /** Mètres -> degrés (approximation locale suffisante pour un décalage d'icône). */

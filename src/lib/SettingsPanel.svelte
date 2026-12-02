@@ -2,7 +2,8 @@
   import { settings } from './settings.svelte';
   import { logoDataUrl } from './media';
   import { updater } from './updater.svelte';
-  import { MAX_LOGO_CHARS, companyIsEmpty, vcardOf } from './settings-model';
+  import { MAX_LOGO_CHARS, companyIsEmpty, backendReady, vcardOf } from './settings-model';
+  import { pingBackend } from './publish';
   import {
     SHORTCUT_LABELS,
     SHORTCUT_ORDER,
@@ -34,6 +35,17 @@
   }
 
   let logoError = $state('');
+  let pinging = $state(false);
+  let pingState = $state('');
+
+  async function testBackend() {
+    if (pinging) return;
+    pinging = true;
+    pingState = '';
+    const ok = await pingBackend(settings.value.backend);
+    pingState = ok ? 'Serveur joignable' : 'Serveur injoignable : vérifiez l’URL et le réseau';
+    pinging = false;
+  }
 
   async function pickLogo(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
@@ -212,6 +224,43 @@
           >
             <span></span>
           </button>
+        </div>
+      </section>
+
+      <section>
+        <h3>Localisation terrain</h3>
+        <p class="note">
+          Serveur qui héberge la copie du plan consultée sur le téléphone des artificiers. Le jeton est fourni
+          avec le serveur ; il autorise uniquement l’envoi des plans.
+        </p>
+
+        <label class="field">
+          <span>URL du serveur</span>
+          <input
+            type="url"
+            placeholder="https://plans.mondomaine.fr"
+            spellcheck="false"
+            value={settings.value.backend.url}
+            oninput={(e) => settings.setBackend({ url: e.currentTarget.value })}
+          />
+        </label>
+
+        <label class="field">
+          <span>Jeton d’API</span>
+          <input
+            type="password"
+            placeholder="Jeton du serveur"
+            spellcheck="false"
+            value={settings.value.backend.token}
+            oninput={(e) => settings.setBackend({ token: e.currentTarget.value })}
+          />
+        </label>
+
+        <div class="inline">
+          <button class="ghost" onclick={testBackend} disabled={pinging || !backendReady(settings.value.backend)}>
+            {pinging ? 'Connexion…' : 'Tester la connexion'}
+          </button>
+          {#if pingState}<span class="note">{pingState}</span>{/if}
         </div>
       </section>
 
@@ -637,6 +686,17 @@
 
   .ghost:hover {
     background: var(--bg-surface);
+  }
+
+  .inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .inline .note {
+    margin: 0;
   }
 
   .switch {

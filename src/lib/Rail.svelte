@@ -10,6 +10,9 @@
     onSave,
     onPdf,
     onSettings,
+    onShare,
+    shareActive = false,
+    shareOn = false,
     busy = false,
   }: {
     onNew: () => void;
@@ -17,6 +20,9 @@
     onSave: () => void;
     onPdf: () => void;
     onSettings: () => void;
+    onShare: () => void;
+    shareActive?: boolean;
+    shareOn?: boolean;
     busy?: boolean;
   } = $props();
 
@@ -205,6 +211,18 @@
   <div class="spacer"></div>
 
   <div class="actions">
+    <button
+      class="item"
+      class:active={shareActive}
+      onclick={onShare}
+      title="Localisation terrain : publier le plan pour les artificiers"
+    >
+      <span class="ico" style="--c:var(--accent)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5z" /></svg>
+      </span>
+      <span class="lbl">Terrain</span>
+      {#if shareOn}<span class="dot" aria-label="Plan partagé"></span>{/if}
+    </button>
     <button class="item" onclick={onNew} title="Nouveau plan (⌘N / Ctrl+N)">
       <span class="ico" style="--c:#6B6B6B">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>
@@ -290,6 +308,7 @@
   }
 
   .item {
+    position: relative;
     width: 60px;
     padding: 5px 0 4px;
     border-radius: 10px;
@@ -369,6 +388,17 @@
   .item.active .lbl {
     color: #a35c14;
     font-weight: 600;
+  }
+
+  /* pastille : le plan est publié pour les artificiers */
+  .dot {
+    position: absolute;
+    margin: -18px 0 0 16px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #34c759;
+    box-shadow: 0 0 0 2px var(--sidebar-bg);
   }
 
   .item:disabled {

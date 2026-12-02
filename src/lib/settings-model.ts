@@ -76,6 +76,33 @@ export function vcardOf(c: Company): string {
 }
 
 
+/** Backend de publication (VPS) : URL de base et jeton d'API. */
+export interface Backend {
+  url: string;
+  token: string;
+}
+
+export const EMPTY_BACKEND: Backend = { url: '', token: '' };
+
+/** URL de base valide (http/https) et jeton présent : la publication est possible. */
+export function backendReady(b: Backend): boolean {
+  return /^https?:\/\/[^\s/]+/.test(normalizeUrl(b.url)) && b.token.trim().length > 0;
+}
+
+/** Retire la barre finale et les espaces : l'application ajoute elle-même ses chemins. */
+export function normalizeUrl(raw: unknown): string {
+  return String(raw ?? '').trim().replace(/\/+$/, '');
+}
+
+export function sanitizeBackend(raw: unknown): Backend {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<Backend>;
+  const url = normalizeUrl(src.url);
+  return {
+    url: /^https?:\/\//i.test(url) ? url : '',
+    token: String(src.token ?? '').trim().slice(0, 200),
+  };
+}
+
 /** Réglages persistés (modèle pur : testable sans DOM). */
 export interface ToolSettings {
   version: 1;
@@ -93,6 +120,7 @@ export interface ToolSettings {
   autosave: boolean;
   shortcuts: Record<ToolKey, string>;
   company: Company;
+  backend: Backend;
 }
 
 export const UI_SCALE_MIN = 0.8;
@@ -188,6 +216,7 @@ export const DEFAULT_SETTINGS: ToolSettings = {
   autosave: true,
   shortcuts: { ...DEFAULT_SHORTCUTS },
   company: { ...EMPTY_COMPANY },
+  backend: { ...EMPTY_BACKEND },
 };
 
 export function clampPinScale(value: unknown): number {
@@ -259,5 +288,6 @@ export function sanitizeSettings(raw: unknown): ToolSettings {
     autosave: bool(src.autosave, DEFAULT_SETTINGS.autosave),
     shortcuts,
     company: sanitizeCompany(src.company),
+    backend: sanitizeBackend(src.backend),
   };
 }

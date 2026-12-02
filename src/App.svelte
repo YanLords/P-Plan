@@ -4,6 +4,7 @@
   import Legend from './lib/Legend.svelte';
   import PanelProps from './lib/PanelProps.svelte';
   import SettingsPanel from './lib/SettingsPanel.svelte';
+  import SharePanel from './lib/SharePanel.svelte';
   import UpdateToast from './lib/UpdateToast.svelte';
   import WhatsNew from './lib/WhatsNew.svelte';
   import { store } from './lib/store.svelte';
@@ -12,6 +13,8 @@
   import { settings } from './lib/settings.svelte';
   import { savePlan, openPlan, saveFile, slug, takePendingPlans } from './lib/files';
   import { buildPdf } from './lib/pdf';
+  import { syncPlan } from './lib/publish';
+  import { backendReady } from './lib/settings-model';
   import { updater } from './lib/updater.svelte';
   import { onMount } from 'svelte';
 
@@ -23,6 +26,7 @@
   let busy = $state(false);
   let toast = $state('');
   let showSettings = $state(false);
+  let showShare = $state(false);
 
   // taille de l'interface demandée dans les réglages
   $effect(() => {
@@ -48,6 +52,10 @@
         }
       }
       store.snapshot();
+      // plan publié : la copie du serveur suit les modifications (sans bloquer l'édition)
+      if (settings.value.autosave && backendReady(settings.value.backend)) {
+        void syncPlan(store.plan, settings.value.backend);
+      }
     }, 400);
     return () => clearTimeout(t);
   });
@@ -254,7 +262,17 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="app">
-  <Rail {onNew} {onOpen} {onSave} {onPdf} {busy} onSettings={() => (showSettings = true)} />
+  <Rail
+    {onNew}
+    {onOpen}
+    {onSave}
+    {onPdf}
+    {busy}
+    onSettings={() => (showSettings = true)}
+    onShare={() => (showShare = !showShare)}
+    shareActive={showShare}
+    shareOn={store.plan.remote?.published ?? false}
+  />
 
   <div class="work">
     <header class="topbar">
@@ -304,6 +322,15 @@
       <PanelProps />
       {#if showSettings}
         <SettingsPanel onClose={() => (showSettings = false)} />
+      {/if}
+      {#if showShare}
+        <SharePanel
+          onClose={() => (showShare = false)}
+          onSettings={() => {
+            showShare = false;
+            showSettings = true;
+          }}
+        />
       {/if}
       <UpdateToast />
       <WhatsNew />

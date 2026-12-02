@@ -5,6 +5,20 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.5.0] — 2026-12-02
+
+### Ajouté
+
+- **Localisation terrain** : un outil « Terrain » dans le rail publie une copie en lecture seule du plan sur un serveur. L’artificier scanne le QR imprimé en deuxième page du PDF, touche un point du plan et une boussole plein écran indique la direction et la distance depuis sa position GPS (iOS et Android).
+- **Réglages → Localisation terrain** : URL du serveur et jeton d’API, avec test de connexion.
+- **Deux jetons distincts** : le jeton d’API autorise l’envoi des plans depuis l’application ; le jeton du QR (un par plan) ne donne que la lecture du plan publié. Le lien est révocable et les QR déjà imprimés cessent alors de fonctionner.
+- **Page terrain** : bouton « Activer la localisation », distance et direction en continu, bouton d’itinéraire vers Plans / Google Maps quand la boussole n’est pas disponible.
+- **PDF** : deuxième page « Localisation terrain » avec le QR du plan, le lien et le mode d’emploi de la boussole.
+
+### Modifié
+
+- **Envoi au serveur** : une fois le partage actif, chaque modification du plan met à jour la copie du serveur sans action supplémentaire.
+
 ## [0.4.3] — 2026-11-26
 
 ### Ajouté

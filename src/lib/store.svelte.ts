@@ -355,6 +355,12 @@ class PlanStore {
     this.#resetHistory();
   }
 
+  /** État de publication renvoyé par le serveur (identifiant, jeton du QR, URL). */
+  setRemote(remote: Plan['remote']) {
+    this.plan.remote = remote;
+    this.rev++;
+  }
+
   toJson(): string {
     return JSON.stringify(this.plan, null, 2);
   }

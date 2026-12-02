@@ -406,6 +406,109 @@ function drawNorth(doc: jsPDF, x: number, y: number): void {
   doc.text('N', x, y - 0.6, { align: 'center' });
 }
 
+/** Page 2 : QR du plan publié et mode d'emploi de la boussole, à garder avec le plan imprimé. */
+async function drawTerrainPage(doc: jsPDF, plan: Plan, url: string): Promise<void> {
+  const left = FRAME.x + 12;
+  const top = FRAME.y + 16;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...INK);
+  doc.text('Localisation terrain', left, top);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.4);
+  doc.setTextColor(...MUTED);
+  doc.text(
+    fitText(doc, `${plan.titre || 'Plan'} — ${plan.site}`.trim(), 150),
+    left,
+    top + 6
+  );
+
+  // QR : 66 mm, marge blanche intégrée pour rester lisible sur papier
+  const side = 66;
+  const qx = left;
+  const qy = top + 16;
+  doc.setFillColor(255, 255, 255);
+  const png = await qrPng(url);
+  if (png) {
+    doc.addImage(png, 'PNG', qx + 3, qy, side - 6, side - 6, undefined, 'FAST');
+  } else {
+    doc.setDrawColor(...RULE);
+    doc.rect(qx + 3, qy, side - 6, side - 6);
+    doc.setFontSize(7);
+    doc.setTextColor(...MUTED);
+    doc.text('QR indisponible', qx + side / 2, qy + side / 2, { align: 'center' });
+  }
+  doc.setDrawColor(...RULE);
+  doc.setLineWidth(0.2);
+  doc.rect(qx, qy, side, side);
+
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(5.6);
+  doc.setTextColor(90, 90, 90);
+  doc.text(url, qx + side / 2, qy + side + 5, { align: 'center', maxWidth: side + 10 });
+
+  // Mode d'emploi, à droite du QR
+  const cx = left + side + 20;
+  const cw = FRAME.x + FRAME.w - 12 - cx;
+  let y = qy + 2;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.6);
+  doc.setTextColor(...INK);
+  doc.text('Comment se diriger vers un point', cx, y);
+  y += 7;
+
+  const steps: [string, string][] = [
+    ['Scannez le QR code', 'avec l’appareil photo du téléphone (iOS ou Android). La page du plan s’ouvre, en lecture seule.'],
+    ['Touchez un point', 'sur le plan : la boussole s’affiche en plein écran.'],
+    ['Tournez-vous vers la flèche', 'jusqu’à ce qu’elle pointe vers le haut : le point est droit devant vous.'],
+    ['Lisez la distance', 'en mètres, mise à jour en marchant. « Vous y êtes » apparaît à moins de 8 m.'],
+  ];
+
+  for (const [i, [title, text]] of steps.entries()) {
+    doc.setFillColor(...INK);
+    doc.circle(cx + 2.4, y - 1, 2.4, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(255, 255, 255);
+    doc.text(String(i + 1), cx + 2.4, y + 0.3, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...INK);
+    doc.text(title, cx + 8, y);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(70, 70, 70);
+    const lines = wrapText(doc, text, cw - 8, 3);
+    doc.text(lines, cx + 8, y + 3.8);
+    y += 3.8 + lines.length * 3.1 + 4.2;
+  }
+
+  // Rappels techniques
+  doc.setDrawColor(...RULE);
+  doc.setLineWidth(0.12);
+  doc.line(cx, y, cx + cw, y);
+  y += 4;
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(6.4);
+  doc.setTextColor(...MUTED);
+  doc.text(
+    [
+      'Autorisez la localisation et, si le téléphone le demande, l’accès à la boussole.',
+      'Sans boussole, la page affiche la distance et un bouton d’itinéraire vers Plans / Google Maps.',
+      'Inutile hors connexion : la page a besoin du réseau pour s’ouvrir.',
+      'Ce lien est personnel : ne le diffusez pas. L’organisateur peut le désactiver à tout moment.',
+    ].map((t) => fitText(doc, `· ${t}`, cw)),
+    cx,
+    y,
+    { lineHeightFactor: 1.5 }
+  );
+}
+
 export async function buildPdf(
   plan: Plan,
   mapEl: HTMLElement | null,
@@ -573,9 +676,15 @@ export async function buildPdf(
 
   }
 
+  // ---- Page terrain : seulement quand le plan est publié (sinon le QR ne mènerait à rien)
+  if (plan.remote?.published && plan.remote.url) {
+    doc.addPage('a4', 'landscape');
+    drawFrame(doc);
+    await drawTerrainPage(doc, plan, plan.remote.url);
+  }
+
   // ---- Pied de page
-  const pages = doc.getNumberOfPages();
-  for (let p = 1; p <= pages; p++) {
+  const pages = doc.getNumberOfPages();  for (let p = 1; p <= pages; p++) {
     doc.setPage(p);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6);

@@ -1,7 +1,7 @@
 {
   "name": "plan-de-feu",
   "private": true,
-  "version": "0.4.3",
+  "version": "0.5.0",
   "type": "module",
   "description": "Planete Plan — générateur local de plans de disposition de feux d'artifice",
   "scripts": {
@@ -9,10 +9,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "node --test src/lib/*.test.ts",
+    "test": "node --test src/lib/*.test.ts server/selftest.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "server:dev": "node server/server.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

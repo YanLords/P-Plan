@@ -1,7 +1,8 @@
-import type { Company, ToolKey, ToolSettings } from './settings-model';
+import type { Backend, Company, ToolKey, ToolSettings } from './settings-model';
 import {
   DEFAULT_SETTINGS,
   assignShortcut,
+  sanitizeBackend,
   sanitizeCompany,
   sanitizeSettings,
   toolForShortcut,
@@ -43,14 +44,19 @@ class SettingsStore {
     this.#persist();
   }
 
+  setBackend(patch: Partial<Backend>) {
+    this.value.backend = sanitizeBackend({ ...this.value.backend, ...patch });
+    this.#persist();
+  }
+
   toolFor(key: string): ToolKey | null {
     return toolForShortcut(this.value.shortcuts, key);
   }
 
   reset() {
-    // les coordonnées de l'entreprise sont une identité, pas un réglage d'affichage
-    const company = this.value.company;
-    this.value = { ...sanitizeSettings(DEFAULT_SETTINGS), company };
+    // les coordonnées de l'entreprise sont une identité, le backend un accès : pas des réglages d'affichage
+    const { company, backend } = this.value;
+    this.value = { ...sanitizeSettings(DEFAULT_SETTINGS), company, backend };
     this.#persist();
   }
 }

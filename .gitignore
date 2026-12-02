@@ -9,3 +9,10 @@ src-tauri/gen/schemas
 *.png.bak
 Capture d’écran*.png
 image001.png
+Feedback.md
+
+# backend terrain : données locales
+server/*.db
+server/*.db-journal
+server/*.db-wal
+server/certs/

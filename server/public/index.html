@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#141414" />
+    <title>Planete Plan — terrain</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+      :root {
+        --ink: #141414;
+        --muted: #8a8a8a;
+        --accent: #e8871e;
+        --safe-b: env(safe-area-inset-bottom, 0px);
+      }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        font: 15px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: #f5f4f2;
+        color: var(--ink);
+        overscroll-behavior: none;
+      }
+      #map { position: fixed; inset: 0; }
+
+      header.bar {
+        position: fixed;
+        top: 0; left: 0; right: 0;
+        z-index: 500;
+        padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px;
+        background: linear-gradient(#ffffffee, #ffffffaa 70%, #ffffff00);
+        pointer-events: none;
+      }
+      header.bar h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.2px; }
+      header.bar p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+      .hint {
+        position: fixed;
+        left: 12px;
+        right: 12px;
+        bottom: calc(var(--safe-b) + 34px);
+        z-index: 500;
+        padding: 9px 14px;
+        border-radius: 14px;
+        background: #141414e6;
+        color: #fff;
+        font-size: 12.5px;
+        line-height: 1.35;
+        text-align: center;
+        white-space: normal;
+        overflow-wrap: break-word;
+        backdrop-filter: blur(6px);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        justify-content: center;
+      }
+      .hint button {
+        flex: none;
+        border: 0;
+        border-radius: 10px;
+        padding: 8px 12px;
+        background: var(--accent);
+        color: #1a1a1a;
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .hint button:disabled {
+        opacity: 0.7;
+      }
+      .hint span {
+        text-align: left;
+      }
+      .hint b { color: #ffb968; }
+
+      /* marqueur de point : pastille + libellé lisible sur photo satellite */
+      /* le conteneur d'icône Leaflet reçoit un fond blanc par défaut : on le neutralise */
+      .leaflet-marker-icon {
+        background: none;
+        border: 0;
+      }
+      .pt {
+        display: flex; flex-direction: column; align-items: center; gap: 2px;
+        transform: translate(-50%, -50%);
+        pointer-events: auto;
+      }
+      .pt i {
+        width: 22px; height: 22px; border-radius: 50%;
+        border: 2.5px solid #fff;
+        box-shadow: 0 1px 5px #0009;
+        display: block;
+      }
+      .pt b {
+        font-size: 11px; font-weight: 700; color: #1a1a1a;
+        text-shadow: 0 0 3px #fff, 0 0 2px #fff, 0 1px 3px #fff;
+        white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis;
+      }
+
+      /* ---- boussole plein écran ---- */
+      .compass {
+        position: fixed; inset: 0; z-index: 900;
+        display: flex; flex-direction: column; align-items: center;
+        justify-content: space-between;
+        padding: calc(env(safe-area-inset-top, 0px) + 22px) 22px calc(var(--safe-b) + 22px);
+        background: radial-gradient(circle at 50% 38%, #2b2b2b, #101010 70%);
+        color: #fff;
+        text-align: center;
+      }
+      .compass[hidden] { display: none; }
+      .compass h2 { margin: 0; font-size: 17px; font-weight: 700; }
+      .compass .where { margin: 3px 0 0; font-size: 12px; color: #9c9c9c; }
+      .dial { position: relative; width: min(74vw, 320px); aspect-ratio: 1; }
+      .dial svg { width: 100%; height: 100%; display: block; will-change: transform; }
+      .dist { font-family: -apple-system, BlinkMacSystemFont, 'SF Mono', monospace; }
+      .dist b { font-size: 46px; font-weight: 800; letter-spacing: -1.5px; }
+      .dist span { font-size: 15px; color: #9c9c9c; margin-left: 4px; }
+      .dist small { display: block; font-size: 12px; color: #9c9c9c; margin-top: 4px; }
+      .actions { display: grid; gap: 8px; width: 100%; max-width: 420px; }
+      .actions a, .actions button {
+        display: block; width: 100%;
+        padding: 14px; border-radius: 14px; border: 0;
+        font: inherit; font-size: 15px; font-weight: 600;
+        text-decoration: none; text-align: center;
+        background: #ffffff1a; color: #fff;
+      }
+      .actions .close { background: var(--accent); color: #1a1a1a; }
+      .warn { font-size: 12px; color: #ffb968; margin: 0 0 4px; }
+
+      .loading { position: fixed; inset: 0; z-index: 950; display: grid; place-items: center; background: #f5f4f2; }
+      .loading p { color: var(--muted); font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+
+    <header class="bar">
+      <h1 id="title">Chargement…</h1>
+      <p id="sub"></p>
+    </header>
+
+    <div class="hint" id="hint">
+      <button id="gpsBtn" type="button">Activer la localisation</button>
+      <span id="gpsMsg">Touchez un point pour ouvrir la <b>boussole</b>.</span>
+    </div>
+
+    <div class="compass" id="compass" hidden>
+      <div>
+        <h2 id="cTitle">Point</h2>
+        <p class="where" id="cWhere"></p>
+      </div>
+
+      <div class="dial">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <circle cx="100" cy="100" r="92" fill="none" stroke="#ffffff26" stroke-width="2" />
+          <circle cx="100" cy="100" r="62" fill="none" stroke="#ffffff14" stroke-width="12" />
+          <g id="needle">
+            <path d="M100 22 L118 100 L100 88 L82 100 Z" fill="#ffb968" />
+            <path d="M100 178 L88 112 L100 118 L112 112 Z" fill="#ffffff3d" />
+          </g>
+          <circle cx="100" cy="100" r="5" fill="#fff" />
+        </svg>
+      </div>
+
+      <div class="dist">
+        <b id="cDist">—</b><span>m</span>
+        <small id="cNote">Recherche du GPS…</small>
+      </div>
+
+      <div class="actions">
+        <p class="warn" id="cWarn" hidden></p>
+        <a id="cMap" href="#" rel="noreferrer noopener" target="_blank">Ouvrir dans Plans / Google Maps</a>
+        <button class="close" id="cClose" type="button">Fermer</button>
+      </div>
+    </div>
+
+    <div class="loading" id="loading"><p>Ouverture du plan…</p></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+      // jeton de partage : dernier segment de /p/<jeton>
+      const share = location.pathname.split('/').filter(Boolean).pop() || '';
+
+      const KINDS = {
+        artifice: ['Artifice', '#FCA04B', 'point'],
+        barrierage: ['Barriérage', '#FF9500', 'line'],
+        sortie: ['Voie accès secours', '#E03131', 'line'],
+        zone_public: ['Zone public', '#2F80ED', 'zone'],
+        zone_perso: ['Zone perso', '#8E5CF7', 'zone'],
+        accueil_secours: ['Accueil secours', '#34C759', 'point'],
+        point_eau: ["Point d'eau", '#0A84FF', 'point'],
+        bouche_incendie: ['Bouche incendie', '#E53013', 'point'],
+        bouee: ['Bouée', '#F76707', 'point'],
+        extincteur: ['Extincteur', '#FF3B30', 'point'],
+        son: ['Son', '#111111', 'point'],
+        bateau: ['Barge', '#4A6C8C', 'zone'],
+        surveillance: ['Agent de surveillance', '#4eac4c', 'point'],
+        personnel_jco: ['Personnel artificier', '#ea1f4c', 'point'],
+        camion_pompier: ['Camion pompier', '#D9480F', 'point'],
+        engin: ['Engin', '#F59F00', 'point'],
+        electricite: ['Électricité', '#E67700', 'point'],
+        regie: ['Régie de tir', '#495057', 'point'],
+        marqueur: ['Marqueur', '#1A1A1A', 'point'],
+      };
+      const kind = (k) => KINDS[k] || [k, '#333333', 'point'];
+
+      const $ = (id) => document.getElementById(id);
+      const rad = (d) => (d * Math.PI) / 180;
+
+      /** Distance en mètres (haversine). */
+      function meters(aLat, aLng, bLat, bLng) {
+        const R = 6371000;
+        const dLat = rad(bLat - aLat);
+        const dLng = rad(bLng - aLng);
+        const h =
+          Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
+        return 2 * R * Math.asin(Math.sqrt(h));
+      }
+
+      /** Cap (0 = nord, sens horaire) du premier point vers le second. */
+      function bearing(aLat, aLng, bLat, bLng) {
+        const y = Math.sin(rad(bLng - aLng)) * Math.cos(rad(bLat));
+        const x =
+          Math.cos(rad(aLat)) * Math.sin(rad(bLat)) -
+          Math.sin(rad(aLat)) * Math.cos(rad(bLat)) * Math.cos(rad(bLng - aLng));
+        return (Math.atan2(y, x) * 180) / Math.PI;
+      }
+
+      const fmtDist = (m) => (m < 1000 ? String(Math.round(m)) : (m / 1000).toFixed(2).replace('.', ','));
+
+      // ---- carte
+      const map = L.map('map', { zoomControl: false, attributionControl: true, attributionPosition: 'bottomleft' });
+      let tiles = null;
+
+      function setBase(base) {
+        if (tiles) map.removeLayer(tiles);
+        tiles =
+          base === 'sat'
+            ? L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 21,
+                maxNativeZoom: 19,
+                attribution: 'Imagerie © Esri',
+              })
+            : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 21,
+                maxNativeZoom: 19,
+                attribution: '© OpenStreetMap',
+              });
+        tiles.addTo(map);
+        if (base === 'sat') {
+          L.tileLayer(
+            'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+            { maxZoom: 21, maxNativeZoom: 19 }
+          ).addTo(map);
+        }
+      }
+
+      function drawPlan(plan) {
+        $('title').textContent = plan.titre || 'Plan';
+        $('sub').textContent = [plan.site, plan.date].filter(Boolean).join(' · ');
+        setBase(plan.base);
+
+        const bounds = [];
+        for (const el of plan.elements) {
+          const [, color, shape] = kind(el.kind);
+          const c = el.color || color;
+          if (Array.isArray(el.ring) && el.ring.length > 1) {
+            const pts = el.ring.map(([la, ln]) => [la, ln]);
+            pts.forEach((p) => bounds.push(p));
+            const layer =
+              shape === 'zone'
+                ? L.polygon(pts, { color: c, weight: 2, fillOpacity: 0.18 })
+                : L.polyline(pts, { color: c, weight: 4 });
+            layer.addTo(map);
+            continue;
+          }
+          if (shape !== 'point') continue;
+          bounds.push([el.lat, el.lng]);
+          const icon = L.divIcon({
+            className: '',
+            html: `<span class="pt"><i style="background:${c}"></i><b>${escapeHtml(el.label || kind(el.kind)[0])}</b></span>`,
+            iconSize: [0, 0],
+          });
+          L.marker([el.lat, el.lng], { icon, keyboard: false })
+            .addTo(map)
+            .on('click', () => openCompass(el));
+        }
+
+        if (bounds.length) map.fitBounds(L.latLngBounds(bounds).pad(0.25), { maxZoom: 18 });
+        else map.setView(plan.center, plan.zoom);
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+      }
+
+      // ---- boussole
+      const compass = $('compass');
+      const needle = $('needle');
+      let target = null;
+      let heading = null;
+      let watchId = null;
+
+      /** Cap de l'appareil (0 = nord). iOS fournit webkitCompassHeading, Android l'alpha absolu. */
+      function onOrientation(e) {
+        if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) {
+          heading = e.webkitCompassHeading;
+        } else if (e.absolute === true && typeof e.alpha === 'number') {
+          heading = (360 - e.alpha) % 360;
+        } else if (typeof e.alpha === 'number' && heading === null) {
+          heading = (360 - e.alpha) % 360;
+        }
+      }
+
+      function startOrientation() {
+        const D = window.DeviceOrientationEvent;
+        if (!D) return Promise.resolve(false);
+        if (typeof D.requestPermission === 'function') {
+          // iOS : la demande doit suivre un geste de l'utilisateur
+          return D.requestPermission()
+            .then((state) => {
+              if (state !== 'granted') return false;
+              window.addEventListener('deviceorientation', onOrientation, true);
+              return true;
+            })
+            .catch(() => false);
+        }
+        window.addEventListener('deviceorientationabsolute', onOrientation, true);
+        window.addEventListener('deviceorientation', onOrientation, true);
+        return Promise.resolve(true);
+      }
+
+      function render() {
+        if (!target) return;
+        if (!pos) return;
+        const d = meters(pos.lat, pos.lng, target.lat, target.lng);
+        $('cDist').textContent = fmtDist(d);
+        if (heading === null) {
+          // pas de boussole : on montre au moins la distance et le cap à suivre sur la carte
+          $('cNote').textContent = 'Boussole indisponible — utilisez la carte';
+          needle.style.transform = 'rotate(0deg)';
+          return;
+        }
+        needle.style.transform = `rotate(${bearing(pos.lat, pos.lng, target.lat, target.lng) - heading}deg)`;
+        $('cNote').textContent = d < 8 ? 'Vous y êtes' : 'Tournez-vous vers la flèche';
+      }
+
+      let pos = null;
+
+      const gpsBtn = $('gpsBtn');
+      const gpsMsg = $('gpsMsg');
+
+      function gpsReady(accuracy) {
+        gpsBtn.hidden = true;
+        gpsMsg.innerHTML = `GPS prêt${accuracy ? ` (± ${Math.round(accuracy)} m)` : ''} · touchez un point pour la <b>boussole</b>.`;
+      }
+
+      function gpsFailed(err) {
+        gpsBtn.hidden = false;
+        gpsBtn.disabled = false;
+        gpsBtn.textContent = 'Réessayer';
+        gpsMsg.textContent = geoMessage(err);
+      }
+
+      /** Suit la position en continu : la boussole est immédiatement à jour quand on ouvre un point. */
+      function watchPosition() {
+        if (watchId !== null || !navigator.geolocation) return;
+        watchId = navigator.geolocation.watchPosition(
+          (p) => {
+            onPosition(p);
+            if (pos) gpsReady(p.coords.accuracy);
+          },
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 }
+        );
+      }
+
+      /** Demande explicite de la localisation (le navigateur exige un geste de l'utilisateur). */
+      function askLocation() {
+        if (!navigator.geolocation) {
+          gpsBtn.hidden = true;
+          gpsMsg.textContent = 'Ce navigateur ne fournit pas la position GPS.';
+          return;
+        }
+        if (!window.isSecureContext) {
+          gpsMsg.textContent = `Localisation bloquée : page servie par ${location.origin}, une origine non sécurisée. Ouvrez-la depuis un domaine en https:// (localhost et 127.0.0.1 font exception).`;
+          return;
+        }
+        gpsBtn.disabled = true;
+        gpsBtn.textContent = 'Autorisation…';
+        gpsMsg.textContent = 'Recherche du GPS…';
+        navigator.geolocation.getCurrentPosition(
+          (p) => {
+            onPosition(p);
+            gpsReady(p.coords.accuracy);
+            watchPosition();
+          },
+          (err) => gpsFailed(err),
+          { enableHighAccuracy: true, timeout: 20000, maximumAge: 2000 }
+        );
+      }
+
+      gpsBtn.addEventListener('click', askLocation);
+
+      function openCompass(el) {
+        target = el;
+        compass.hidden = false;
+        $('cTitle').textContent = el.label || kind(el.kind)[0];
+        $('cWhere').textContent = [kind(el.kind)[0], el.notes, el.ds ? `DS ${el.ds} m` : ''].filter(Boolean).join(' · ');
+        $('cMap').href = `https://www.google.com/maps/dir/?api=1&destination=${el.lat},${el.lng}`;
+        $('cWarn').hidden = true;
+        $('cNote').textContent = 'Recherche du GPS…';
+
+        if (!window.isSecureContext) {
+          warn(
+            `Localisation bloquée : cette page est servie par ${location.origin}, une origine non sécurisée. Ouvrez-la depuis un domaine en https:// (localhost et 127.0.0.1 font exception).`
+          );
+        }
+
+        startOrientation();
+        watchPosition();
+
+        if (navigator.geolocation) {
+          if (!pos) {
+            navigator.geolocation.getCurrentPosition(
+              (p) => onPosition(p),
+              (err) => warn(geoMessage(err)),
+              { enableHighAccuracy: true, timeout: 15000, maximumAge: 2000 }
+            );
+          }
+        } else {
+          warn('Ce navigateur ne fournit pas la position GPS.');
+        }
+      }
+
+      function onPosition(p) {
+        pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+        if (!target) return;
+        // cap GPS (en mouvement) utilisé seulement si l'appareil n'a pas de boussole
+        if (heading === null && typeof p.coords.heading === 'number' && !Number.isNaN(p.coords.heading)) {
+          needle.style.transform = `rotate(${bearing(pos.lat, pos.lng, target.lat, target.lng) - p.coords.heading}deg)`;
+          $('cNote').textContent = 'Cap GPS (en mouvement)';
+          $('cDist').textContent = fmtDist(meters(pos.lat, pos.lng, target.lat, target.lng));
+          return;
+        }
+        render();
+      }
+
+      function warn(text) {
+        $('cWarn').hidden = false;
+        $('cWarn').textContent = text;
+      }
+
+      function geoMessage(err) {
+        if (err && err.code === 1)
+          return `Localisation refusée pour ${location.hostname}. Autorisez-la pour ce site (icône à gauche de l’adresse) et pour le navigateur dans les réglages de localisation du système.`;
+        if (err && err.code === 2) return 'Position indisponible : sortez à découvert et réessayez.';
+        if (err && err.code === 3) return 'Le GPS met trop de temps à répondre.';
+        return 'Localisation indisponible.';
+      }
+
+      function closeCompass() {
+        compass.hidden = true;
+        target = null;
+        if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+
+      $('cClose').addEventListener('click', closeCompass);
+
+      setInterval(() => target && render(), 400);
+
+      // ---- chargement
+      fetch(`/api/public/${encodeURIComponent(share)}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status === 404 ? 'notfound' : String(r.status)))))
+        .then((plan) => {
+          $('loading').remove();
+          drawPlan(plan);
+        })
+        .catch((e) => {
+          $('title').textContent = 'Plan indisponible';
+          $('sub').textContent =
+            e.message === 'notfound' ? 'Ce lien a été désactivé par l’organisateur.' : 'Connexion au serveur impossible.';
+          $('hint').hidden = true;
+          $('loading').remove();
+        });
+    </script>
+  </body>
+</html>

@@ -5,6 +5,16 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.5.1] — 2026-12-02
+
+### Modifié
+
+- **Boussole de la page terrain** : interface reprise de « Localiser » d’Apple — fond noir, flèche blanche épaisse qui reste dans son anneau, point de direction sur l’anneau, distance et guidage (« sur votre gauche », « derrière vous », « vous y êtes ») en bas à gauche.
+
+### Corrigé
+
+- La flèche sortait de son cadran : elle tournait autour de l’origine du dessin au lieu du centre. Rotation désormais centrée, sur le chemin le plus court et rendue à la fréquence de l’écran.
+
 ## [0.5.0] — 2026-12-02
 
 ### Ajouté

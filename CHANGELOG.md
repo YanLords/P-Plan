@@ -5,6 +5,18 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.5.5] — 2026-12-02
+
+### Ajouté
+
+- **Un jeton d’API par poste** : Réglages → Localisation terrain → Jetons d’accès permet de créer, lister et révoquer les jetons du serveur. Un poste perdu se coupe sans gêner les autres.
+- **Plusieurs plans exposés en même temps** : chaque plan publié garde son propre QR et sa propre plage d’activation ; fermer l’un n’affecte pas les autres.
+
+### Modifié
+
+- Les jetons sont stockés hachés sur le serveur et ne sont affichés qu’une fois, à leur création. Le dernier jeton actif ne peut pas être révoqué.
+- `ADMIN_TOKEN` ne sert plus qu’à amorcer une base vide.
+
 ## [0.5.4] — 2026-12-02
 
 ### Ajouté

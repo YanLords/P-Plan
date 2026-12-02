@@ -6,7 +6,7 @@
  */
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -33,16 +33,13 @@ const CORS = {
   'access-control-max-age': '600',
 };
 
-function sameToken(given, expected) {
-  const a = Buffer.from(String(given ?? ''));
-  const b = Buffer.from(String(expected ?? ''));
-  return b.length > 0 && a.length === b.length && timingSafeEqual(a, b);
-}
-
 function bearer(req) {
   const h = String(req.headers.authorization ?? '');
   return h.startsWith('Bearer ') ? h.slice(7).trim() : '';
 }
+
+/** Les jetons sont stockés hachés : la base ne contient aucun secret utilisable. */
+const hashOf = (token) => createHash('sha256').update(token).digest('hex');
 
 /** URL publique du QR : dérivée de la requête quand PUBLIC_URL n'est pas configurée. */
 function shareUrl(req, share, publicUrl) {
@@ -99,8 +96,6 @@ function readBody(req) {
 }
 
 export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = '', pagePath = PAGE } = {}) {
-  if (!adminToken) throw new Error('ADMIN_TOKEN manquant');
-
   const db = new DatabaseSync(dbPath);
   db.exec(`CREATE TABLE IF NOT EXISTS plans (
     id TEXT PRIMARY KEY,
@@ -115,6 +110,54 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
   if (!columns.includes('active_from')) db.exec('ALTER TABLE plans ADD COLUMN active_from INTEGER');
   if (!columns.includes('active_to')) db.exec('ALTER TABLE plans ADD COLUMN active_to INTEGER');
 
+  // jetons d'API : un par poste, révocables séparément, stockés hachés
+  db.exec(`CREATE TABLE IF NOT EXISTS tokens (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    last_used INTEGER
+  )`);
+
+  const newToken = () => randomBytes(24).toString('hex');
+
+  // amorçage : ADMIN_TOKEN ne sert qu'à créer le premier jeton d'une base vide
+  if (adminToken && db.prepare('SELECT COUNT(*) AS n FROM tokens').get().n === 0) {
+    db.prepare('INSERT INTO tokens (id, label, hash, created_at) VALUES (?, ?, ?, ?)').run(
+      randomBytes(6).toString('hex'),
+      'Jeton initial (ADMIN_TOKEN)',
+      hashOf(adminToken),
+      Date.now()
+    );
+  }
+
+  const tq = {
+    all: db.prepare('SELECT id, label, created_at, revoked, last_used FROM tokens ORDER BY created_at'),
+    byHash: db.prepare('SELECT id FROM tokens WHERE hash = ? AND revoked = 0'),
+    one: db.prepare('SELECT id, label, created_at, revoked, last_used FROM tokens WHERE id = ?'),
+    insert: db.prepare('INSERT INTO tokens (id, label, hash, created_at) VALUES (?, ?, ?, ?)'),
+    revoke: db.prepare('UPDATE tokens SET revoked = 1 WHERE id = ?'),
+    touch: db.prepare('UPDATE tokens SET last_used = ? WHERE id = ?'),
+    active: db.prepare('SELECT COUNT(*) AS n FROM tokens WHERE revoked = 0'),
+  };
+
+  /** Jeton présenté : on compare des empreintes, jamais les jetons eux-mêmes. */
+  function tokenOf(req) {
+    const given = bearer(req);
+    if (!given) return null;
+    const row = tq.byHash.get(hashOf(given));
+    if (row) tq.touch.run(Date.now(), row.id);
+    return row ?? null;
+  }
+
+  const tokenShape = (r) => ({
+    id: r.id,
+    label: r.label,
+    created: r.created_at,
+    lastUsed: r.last_used,
+    revoked: r.revoked === 1,
+  });
   const q = {
     get: db.prepare('SELECT * FROM plans WHERE id = ?'),
     byShare: db.prepare('SELECT * FROM plans WHERE share = ?'),
@@ -189,6 +232,28 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
       json(res, 200, shape(q.get.get(id), req));
     },
 
+    'GET /api/tokens': async (req, res) => json(res, 200, tq.all.all().map(tokenShape)),
+
+    // le jeton en clair n'est renvoyé qu'ici, une seule fois
+    'POST /api/tokens': async (req, res) => {
+      const raw = await readBody(req);
+      const body = raw.trim() ? JSON.parse(raw) : {};
+      const label = String(body.label ?? '').trim().slice(0, 60) || 'Poste sans nom';
+      const token = newToken();
+      const id = randomBytes(6).toString('hex');
+      tq.insert.run(id, label, hashOf(token), Date.now());
+      json(res, 201, { ...tokenShape(tq.one.get(id)), token });
+    },
+
+    'DELETE /api/tokens/:id': async (req, res, { id }) => {
+      if (!tq.one.get(id)) return json(res, 404, { error: 'jeton inconnu' });
+      const active = tq.active.get().n;
+      const row = tq.one.get(id);
+      if (row.revoked !== 1 && active <= 1) return json(res, 409, { error: 'dernier jeton actif' });
+      tq.revoke.run(id);
+      json(res, 200, tokenShape(tq.one.get(id)));
+    },
+
     'GET /api/public/:share': async (req, res, { share }) => {
       const row = q.byShare.get(share);
       if (!row || row.published !== 1) return json(res, 404, { error: 'plan non publié' });
@@ -235,7 +300,7 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
 
       const isPublic =
         path === '/healthz' || path.startsWith('/p/') || path.startsWith('/api/public/');
-      if (!isPublic && !sameToken(bearer(req), adminToken)) return json(res, 401, { error: 'jeton invalide' });
+      if (!isPublic && !tokenOf(req)) return json(res, 401, { error: 'jeton invalide' });
 
       const key = Object.keys(routes).find((r) => {
         const [method, pattern] = r.split(' ');

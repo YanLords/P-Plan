@@ -54,6 +54,7 @@
         gap: 10px;
         justify-content: center;
       }
+      .hint[hidden] { display: none; }
       .hint button {
         flex: none;
         border: 0;
@@ -556,16 +557,38 @@
       }
 
       // ---- chargement
+      const when = (ms) =>
+        new Date(ms).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
       fetch(`/api/public/${encodeURIComponent(share)}`, { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status === 404 ? 'notfound' : String(r.status)))))
+        .then((r) =>
+          r.json().then((body) => {
+            if (r.ok) return body;
+            const err = new Error(r.status === 404 ? 'notfound' : r.status === 403 ? 'window' : String(r.status));
+            err.body = body;
+            throw err;
+          })
+        )
         .then((plan) => {
           $('loading').remove();
           drawPlan(plan);
         })
         .catch((e) => {
           $('title').textContent = 'Plan indisponible';
-          $('sub').textContent =
-            e.message === 'notfound' ? 'Ce lien a été désactivé par l’organisateur.' : 'Connexion au serveur impossible.';
+          if (e.message === 'window') {
+            const b = e.body ?? {};
+            $('sub').textContent =
+              b.from && b.to
+                ? `Lien actif du ${when(b.from)} au ${when(b.to)}.`
+                : b.from
+                  ? `Lien actif à partir du ${when(b.from)}.`
+                  : `Lien actif jusqu’au ${when(b.to)}.`;
+          } else {
+            $('sub').textContent =
+              e.message === 'notfound'
+                ? 'Ce lien a été désactivé par l’organisateur.'
+                : 'Connexion au serveur impossible.';
+          }
           $('hint').hidden = true;
           $('loading').remove();
         });

@@ -5,6 +5,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.5.4] — 2026-12-02
+
+### Ajouté
+
+- **Plage d’activation du lien terrain** : début et fin (date et heure) dans le panneau Terrain. En dehors de cette plage, le lien ne répond plus et la page indique les horaires d’ouverture — le plan n’est exposé que le temps du tir.
+- **PDF** : la plage d’activation est rappelée sous le QR code.
+
 ## [0.5.3] — 2026-12-02
 
 ### Ajouté

@@ -52,6 +52,9 @@ export interface RemoteRef {
   /** URL complète encodée dans le QR (elle ne dépend plus des réglages après coup) */
   url: string;
   published: boolean;
+  /** plage d'activation du lien (horodatages ms), null = pas de borne */
+  from: number | null;
+  to: number | null;
 }
 
 export interface Plan {
@@ -185,7 +188,15 @@ function sanitizeRemote(raw: unknown): RemoteRef | null {
   const id = String(r.id ?? '').trim();
   const share = String(r.share ?? '').trim();
   if (!id || !share) return null;
-  return { id, share, url: String(r.url ?? ''), published: r.published === true };
+  const stamp = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    id,
+    share,
+    url: String(r.url ?? ''),
+    published: r.published === true,
+    from: stamp(r.from),
+    to: stamp(r.to),
+  };
 }
 
 /** Mètres -> degrés (approximation locale suffisante pour un décalage d'icône). */

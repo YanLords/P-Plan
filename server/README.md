@@ -97,7 +97,7 @@ Toutes les routes `/api/plans/…` exigent `Authorization: Bearer $ADMIN_TOKEN`.
 | --- | --- |
 | `GET /healthz` | contrôle de disponibilité (sans jeton) |
 | `PUT /api/plans/:id` | crée ou met à jour la copie serveur du plan |
-| `POST /api/plans/:id/publish` | ouvre le lien terrain (jeton conservé) |
+| `POST /api/plans/:id/publish` | ouvre le lien terrain (jeton conservé) ; corps facultatif `{"from":<ms>,"to":<ms>}` = plage d'activation |
 | `POST /api/plans/:id/unpublish` | ferme le lien terrain |
 | `POST /api/plans/:id/rotate` | nouveau jeton : les QR déjà imprimés cessent de fonctionner |
 | `GET /api/public/:share` | plan publié, expurgé des champs internes |
@@ -173,6 +173,8 @@ plans.mondomaine.fr {
 
 - **Fermer un plan au public** : Réglages → Terrain → désactiver le partage (effet immédiat, les QR
   déjà imprimés cessent de fonctionner).
+- **N'exposer que le jour du tir** : plage d'activation (début et fin) dans le panneau Terrain. Hors
+  bornes, `GET /api/public/:share` répond 403 et la page terrain affiche les horaires au lieu du plan.
 - **QR perdu ou diffusé** : « Nouveau lien » dans le panneau Terrain — réimprimer le PDF.
 - **Jeton d'API compromis** :
 

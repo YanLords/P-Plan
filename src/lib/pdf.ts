@@ -449,6 +449,19 @@ async function drawTerrainPage(doc: jsPDF, plan: Plan, url: string): Promise<voi
   doc.setTextColor(90, 90, 90);
   doc.text(url, qx + side / 2, qy + side + 5, { align: 'center', maxWidth: side + 10 });
 
+  // plage d'activation : l'artificier sait jusqu'à quand le lien répond
+  const from = plan.remote?.from ?? null;
+  const to = plan.remote?.to ?? null;
+  if (from || to) {
+    const when = (ms: number) =>
+      new Date(ms).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const text = from && to ? `Actif du ${when(from)} au ${when(to)}` : from ? `Actif à partir du ${when(from)}` : `Actif jusqu’au ${when(to as number)}`;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(...INK);
+    doc.text(fitText(doc, text, side + 12), qx + side / 2, qy + side + 10.5, { align: 'center' });
+  }
+
   // Mode d'emploi, à droite du QR
   const cx = left + side + 20;
   const cw = FRAME.x + FRAME.w - 12 - cx;

@@ -15,6 +15,41 @@
   let status = $state('');
   let error = $state('');
   let qr = $state('');
+  let fromInput = $state('');
+  let toInput = $state('');
+
+  /** datetime-local <-> horodatage (heure locale de l'ordinateur). */
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const formatForInput = (ms: number | null) =>
+    ms === null
+      ? ''
+      : (() => {
+          const d = new Date(ms);
+          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        })();
+  const msFromInput = (value: string) => {
+    if (!value) return null;
+    const t = new Date(value).getTime();
+    return Number.isFinite(t) ? t : null;
+  };
+
+  // les champs suivent l'état enregistré sur le serveur
+  $effect(() => {
+    fromInput = formatForInput(remote?.from ?? null);
+    toInput = formatForInput(remote?.to ?? null);
+  });
+
+  function windowOf(): { from: number | null; to: number | null } {
+    const from = msFromInput(fromInput);
+    const to = msFromInput(toInput);
+    return { from, to };
+  }
+
+  const windowLabel = $derived(
+    remote?.from || remote?.to
+      ? `${remote.from ? new Date(remote.from).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'dès maintenant'} → ${remote.to ? new Date(remote.to).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'sans fin'}`
+      : 'sans limite'
+  );
 
   // aperçu du QR du lien terrain
   $effect(() => {
@@ -58,9 +93,27 @@
     return run(async () => {
       // le contenu part avant l'ouverture du lien : la page terrain voit toujours la dernière version
       if (on) store.setRemote(await pushPlan(store.plan, backend));
-      const next = on ? await publishPlan(store.plan, backend) : await unpublishPlan(store.plan, backend);
+      const next = on
+        ? await publishPlan(store.plan, backend, windowOf())
+        : await unpublishPlan(store.plan, backend);
       store.setRemote(next);
       status = on ? 'Lien terrain activé' : 'Lien terrain désactivé';
+    });
+  }
+
+  function applyWindow() {
+    const { from, to } = windowOf();
+    if (from !== null && to !== null && from >= to) {
+      error = 'La fin doit être après le début.';
+      return;
+    }
+    if (!remote?.published) {
+      status = 'Plage enregistrée : elle s’appliquera à l’activation du partage';
+      return;
+    }
+    return run(async () => {
+      store.setRemote(await publishPlan(store.plan, backend, { from, to }));
+      status = 'Plage d’activation enregistrée';
     });
   }
 
@@ -159,6 +212,30 @@
               Tant que le partage est désactivé, le QR du PDF n’ouvre rien : le plan reste sur votre ordinateur.
             </p>
           {/if}
+        </section>
+
+        <section>
+          <h3>Plage d’activation</h3>
+          <p class="note">Le lien ne répond qu’entre ces deux instants : utile pour n’exposer le plan que le jour du tir. Vide = sans limite.</p>
+          <label class="field">
+            <span>Début</span>
+            <input
+              type="datetime-local"
+              bind:value={fromInput}
+              onchange={applyWindow}
+              aria-label="Début de la plage d’activation"
+            />
+          </label>
+          <label class="field">
+            <span>Fin</span>
+            <input
+              type="datetime-local"
+              bind:value={toInput}
+              onchange={applyWindow}
+              aria-label="Fin de la plage d’activation"
+            />
+          </label>
+          <p class="note mono-small">Actif : {windowLabel}</p>
         </section>
 
         <section>
@@ -277,6 +354,29 @@
 
   .monospace {
     font-family: var(--font-mono);
+  }
+
+  .mono-small {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-bottom: 8px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  .field input {
+    font: inherit;
+    font-size: 12px;
+    padding: 6px 8px;
+    border: 1px solid var(--border-card);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--text-primary);
   }
 
   .qr {

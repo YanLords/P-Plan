@@ -110,6 +110,11 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
     updated_at INTEGER NOT NULL
   )`);
 
+  // plage d'activation (facultative) : ajoutée après coup, on migre les bases existantes
+  const columns = db.prepare('PRAGMA table_info(plans)').all().map((c) => c.name);
+  if (!columns.includes('active_from')) db.exec('ALTER TABLE plans ADD COLUMN active_from INTEGER');
+  if (!columns.includes('active_to')) db.exec('ALTER TABLE plans ADD COLUMN active_to INTEGER');
+
   const q = {
     get: db.prepare('SELECT * FROM plans WHERE id = ?'),
     byShare: db.prepare('SELECT * FROM plans WHERE share = ?'),
@@ -117,13 +122,32 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
     update: db.prepare('UPDATE plans SET json = ?, updated_at = ? WHERE id = ?'),
     publish: db.prepare('UPDATE plans SET published = ?, updated_at = ? WHERE id = ?'),
     share: db.prepare('UPDATE plans SET share = ?, updated_at = ? WHERE id = ?'),
+    window: db.prepare('UPDATE plans SET active_from = ?, active_to = ?, updated_at = ? WHERE id = ?'),
   };
+
+  /** Plage facultative : sans bornes, le lien reste actif tant qu'il est publié. */
+  const withinWindow = (row) => {
+    const now = Date.now();
+    return (row.active_from === null || now >= row.active_from) && (row.active_to === null || now <= row.active_to);
+  };
+
+  /** Bornes demandées : absentes (null), ou horodatages valides avec début avant fin. */
+  function parseWindow(body) {
+    const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+    const from = num(body?.from);
+    const to = num(body?.to);
+    if (Number.isNaN(from) || Number.isNaN(to)) return { error: 'bornes invalides' };
+    if (from !== null && to !== null && from >= to) return { error: 'la fin doit suivre le début' };
+    return { from, to };
+  }
 
   const shape = (row, req) => ({
     id: row.id,
     share: row.share,
     url: shareUrl(req, row.share, publicUrl),
     published: row.published === 1,
+    from: row.active_from === null ? null : row.active_from,
+    to: row.active_to === null ? null : row.active_to,
   });
 
   const newShare = () => randomBytes(16).toString('hex');
@@ -143,7 +167,13 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
 
     'POST /api/plans/:id/publish': async (req, res, { id }) => {
       if (!q.get.get(id)) return json(res, 404, { error: 'plan inconnu' });
-      q.publish.run(1, Date.now(), id);
+      const raw = await readBody(req);
+      const body = raw.trim() ? JSON.parse(raw) : {};
+      const win = parseWindow(body);
+      if (win.error) return json(res, 400, { error: win.error });
+      const now = Date.now();
+      q.publish.run(1, now, id);
+      q.window.run(win.from, win.to, now, id);
       json(res, 200, shape(q.get.get(id), req));
     },
 
@@ -162,6 +192,12 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
     'GET /api/public/:share': async (req, res, { share }) => {
       const row = q.byShare.get(share);
       if (!row || row.published !== 1) return json(res, 404, { error: 'plan non publié' });
+      if (!withinWindow(row))
+        return json(res, 403, {
+          error: 'hors plage',
+          from: row.active_from,
+          to: row.active_to,
+        });
       json(res, 200, publicPlan(JSON.parse(row.json)));
     },
 

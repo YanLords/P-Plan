@@ -31,6 +31,55 @@ const plan = {
 
 const auth = { authorization: `Bearer ${ADMIN}` };
 
+test('plage d’activation : hors bornes, le lien ne répond plus', async () => {
+  const { base, close, server } = await start();
+  try {
+    const put = await fetch(`${base}/api/plans/w1`, {
+      method: 'PUT',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    const { share } = await put.json();
+
+    const publish = (body) =>
+      fetch(`${base}/api/plans/w1/publish`, {
+        method: 'POST',
+        headers: { ...auth, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    // fenêtre ouverte : la page répond
+    const open = await publish({ from: Date.now() - 60_000, to: Date.now() + 60_000 });
+    const opened = await open.json();
+    assert.equal(opened.from > 0, true);
+    assert.equal((await fetch(`${base}/api/public/${share}`)).status, 200);
+
+    // fenêtre passée : 403 avec les bornes, et la page HTML reste servie pour expliquer
+    await publish({ from: Date.now() - 7_200_000, to: Date.now() - 3_600_000 });
+    const late = await fetch(`${base}/api/public/${share}`);
+    assert.equal(late.status, 403);
+    const body = await late.json();
+    assert.equal(body.error, 'hors plage');
+    assert.ok(body.to < Date.now());
+    assert.equal((await fetch(`${base}/p/${share}`)).status, 200);
+
+    // sans corps : plus de plage, le lien redevient permanent
+    await publish();
+    const again = await fetch(`${base}/api/public/${share}`);
+    assert.equal(again.status, 200);
+    const shape = await (await fetch(`${base}/api/plans/w1/rotate`, { method: 'POST', headers: auth })).json();
+    assert.equal(shape.from, null);
+    assert.equal(shape.to, null);
+
+    // fin avant début : refusé
+    const bad = await publish({ from: Date.now(), to: Date.now() - 1000 });
+    assert.equal(bad.status, 400);
+  } finally {
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
 test('un ancien lien http est renvoyé vers l’URL HTTPS publiée', async () => {
   const { base, close, server } = await start('https://plans.test');
   try {

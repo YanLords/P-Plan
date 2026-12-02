@@ -35,46 +35,67 @@ async function call(backend: Backend, path: string, init: RequestInit = {}): Pro
 
 function remoteFrom(raw: unknown, fallback: RemoteRef): RemoteRef {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<RemoteRef>;
+  const stamp = (v: unknown, back: number | null) =>
+    v === null ? null : typeof v === 'number' && Number.isFinite(v) ? v : back;
   return {
     id: String(r.id ?? fallback.id),
     share: String(r.share ?? fallback.share ?? ''),
     url: String(r.url ?? fallback.url ?? ''),
     published: r.published === undefined ? fallback.published : r.published === true,
+    from: stamp(r.from, fallback.from ?? null),
+    to: stamp(r.to, fallback.to ?? null),
   };
 }
+
+const emptyRemote = (id: string): RemoteRef => ({
+  id,
+  share: '',
+  url: '',
+  published: false,
+  from: null,
+  to: null,
+});
 
 /** Envoie le plan (création ou mise à jour de la copie serveur). */
 export async function pushPlan(plan: Plan, backend: Backend): Promise<RemoteRef> {
   const id = planId(plan);
-  const base: RemoteRef = plan.remote ?? { id, share: '', url: '', published: false };
   const raw = await call(backend, `/api/plans/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify(plan),
   });
-  return remoteFrom(raw, { ...base, id });
+  return remoteFrom(raw, plan.remote ?? emptyRemote(id));
+}
+
+/** Plage d'activation demandée pour le lien terrain (null = pas de borne). */
+export interface Window {
+  from: number | null;
+  to: number | null;
 }
 
 /** Publie (le jeton du QR est conservé : un PDF déjà imprimé reste valable). */
-export async function publishPlan(plan: Plan, backend: Backend): Promise<RemoteRef> {
+export async function publishPlan(plan: Plan, backend: Backend, window?: Window): Promise<RemoteRef> {
   const id = planId(plan);
-  const base: RemoteRef = plan.remote ?? { id, share: '', url: '', published: false };
-  const raw = await call(backend, `/api/plans/${encodeURIComponent(id)}/publish`, { method: 'POST' });
-  return remoteFrom(raw, { ...base, id, published: true });
+  const raw = await call(backend, `/api/plans/${encodeURIComponent(id)}/publish`, {
+    method: 'POST',
+    body: JSON.stringify({
+      from: window?.from ?? plan.remote?.from ?? null,
+      to: window?.to ?? plan.remote?.to ?? null,
+    }),
+  });
+  return remoteFrom(raw, { ...(plan.remote ?? emptyRemote(id)), published: true });
 }
 
 export async function unpublishPlan(plan: Plan, backend: Backend): Promise<RemoteRef> {
   const id = planId(plan);
-  const base: RemoteRef = plan.remote ?? { id, share: '', url: '', published: false };
   const raw = await call(backend, `/api/plans/${encodeURIComponent(id)}/unpublish`, { method: 'POST' });
-  return remoteFrom(raw, { ...base, id, published: false });
+  return remoteFrom(raw, { ...(plan.remote ?? emptyRemote(id)), published: false });
 }
 
 /** Nouveau jeton : les QR déjà imprimés cessent de fonctionner. */
 export async function rotateShare(plan: Plan, backend: Backend): Promise<RemoteRef> {
   const id = planId(plan);
-  const base: RemoteRef = plan.remote ?? { id, share: '', url: '', published: false };
   const raw = await call(backend, `/api/plans/${encodeURIComponent(id)}/rotate`, { method: 'POST' });
-  return remoteFrom(raw, base);
+  return remoteFrom(raw, plan.remote ?? emptyRemote(id));
 }
 
 /** Vérifie l'URL et le jeton configurés. */

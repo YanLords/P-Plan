@@ -5,6 +5,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.5.3] — 2026-12-02
+
+### Ajouté
+
+- **Nouveautés** : illustration animée pour la localisation terrain — un QR code scanné, puis la boussole qui se cale sur le point, en boucle dans l’écran « Nouveautés ».
+- **Boussole de terrain** : vibration courte quand on arrive face au point.
+
 ## [0.5.2] — 2026-12-02
 
 ### Modifié

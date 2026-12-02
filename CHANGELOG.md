@@ -5,6 +5,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.5.2] — 2026-12-02
+
+### Modifié
+
+- **Boussole plus réactive** : le cap du téléphone n’arrive qu’à quelques hertz, la flèche lissait par sauts. Elle interpole désormais à chaque image (87 % du chemin en 50 ms) et vibre brièvement quand on arrive face au point.
+
 ## [0.5.1] — 2026-12-02
 
 ### Modifié

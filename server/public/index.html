@@ -127,7 +127,6 @@
       #pointer {
         transform-box: view-box;
         transform-origin: 100px 100px;
-        transition: transform 0.12s linear;
       }
       #pointer .arrow { stroke: #fff; }
       #pointer .dot { fill: #8a8a8a; }
@@ -328,17 +327,38 @@
       let watchId = null;
       /** angle affiché, non borné : la flèche suit toujours le plus court chemin */
       let shown = null;
+      /** angle visé (dernier cap connu), atteint par interpolation à chaque frame */
+      let aimed = null;
+
+      const wrap180 = (a) => ((((a % 360) + 360) % 360) + 180) % 360 - 180;
 
       /** Direction relative du point (-180..180 ; positif = à droite). */
       function relative(bearingDeg) {
-        const away = bearingDeg - (heading ?? 0);
-        return ((((away % 360) + 360) % 360) + 180) % 360 - 180;
+        return wrap180(bearingDeg - (heading ?? 0));
       }
 
-      function rotateTo(rel) {
-        shown = shown === null ? rel : shown + ((((rel - shown) % 360) + 540) % 360) - 180;
+      /** Le cap du téléphone arrive à ~5 Hz : on visse vers lui à chaque frame plutôt que de sauter. */
+      function aim(rel) {
+        if (aimed === null) {
+          aimed = rel;
+          shown = rel;
+        } else {
+          aimed += wrap180(rel - aimed);
+        }
+        const nowAligned = Math.abs(rel) < 10;
+        if (nowAligned && !pointer.classList.contains('aligned')) navigator.vibrate?.(12);
+        pointer.classList.toggle('aligned', nowAligned);
+      }
+
+      function step() {
+        if (shown === null) return;
+        const delta = wrap180(aimed - shown);
+        if (Math.abs(delta) < 0.05) {
+          shown = aimed;
+        } else {
+          shown += delta * 0.5; // 87 % du chemin en 3 frames (~50 ms)
+        }
         pointer.style.transform = `rotate(${shown}deg)`;
-        pointer.classList.toggle('aligned', Math.abs(rel) < 10);
       }
 
       /** Phrase de guidage, comme « sur votre gauche » dans Localiser. */
@@ -362,6 +382,8 @@
         }
       }
 
+      const PASSIVE = { passive: true, capture: true };
+
       function startOrientation() {
         const D = window.DeviceOrientationEvent;
         if (!D) return Promise.resolve(false);
@@ -370,13 +392,13 @@
           return D.requestPermission()
             .then((state) => {
               if (state !== 'granted') return false;
-              window.addEventListener('deviceorientation', onOrientation, true);
+              window.addEventListener('deviceorientation', onOrientation, PASSIVE);
               return true;
             })
             .catch(() => false);
         }
-        window.addEventListener('deviceorientationabsolute', onOrientation, true);
-        window.addEventListener('deviceorientation', onOrientation, true);
+        window.addEventListener('deviceorientationabsolute', onOrientation, PASSIVE);
+        window.addEventListener('deviceorientation', onOrientation, PASSIVE);
         return Promise.resolve(true);
       }
 
@@ -388,11 +410,11 @@
         if (heading === null) {
           // pas de boussole : on montre au moins la distance et la carte
           $('cDir').textContent = 'Boussole indisponible';
-          rotateTo(0);
+          aim(0);
           return;
         }
         const rel = relative(bearing(pos.lat, pos.lng, target.lat, target.lng));
-        rotateTo(rel);
+        aim(rel);
         $('cDir').textContent = guidance(d, rel);
       }
 
@@ -495,7 +517,7 @@
           $('cDist').textContent = fmtDist(d);
           $('cUnit').textContent = d < 1000 ? 'm' : 'km';
           $('cDir').textContent = guidance(d, rel);
-          rotateTo(rel);
+          aim(rel);
           return;
         }
         render();
@@ -518,6 +540,7 @@
         compass.hidden = true;
         target = null;
         shown = null;
+        aimed = null;
         if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
         watchId = null;
       }
@@ -528,6 +551,7 @@
       function loop() {
         if (compass.hidden) return;
         if (target) render();
+        step();
         requestAnimationFrame(loop);
       }
 

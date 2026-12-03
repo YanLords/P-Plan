@@ -36,7 +36,7 @@ marqueur libre. Le curseur de la carte prend l'icône et la couleur de l'outil a
 Tracé des barriérages et des zones au clic (+ `Entrée` pour terminer, `Échap` pour
 annuler) ; sommets déplaçables ensuite. Artifices en mode tracé (`Tab`) : répartition
 le long du tracé, en pas métrique ou en N engins équidistants ; l'étiquette de
-distance de sécurité se masque dans le panneau d'édition de l'artifice.
+distance de sécurité se masque artifice par artifice dans le panneau d'édition.
 
 ![Tracé d'une zone](docs/screenshots/03-trace-zone.jpg)
 

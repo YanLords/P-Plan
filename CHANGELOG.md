@@ -8,7 +8,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 ### Ajouté
 
 - **Répartition équidistante** : en tracé d'artifices (Tab), choix entre « tous les X m » et « N engins » — les N engins sont répartis à intervalles réguliers sur toute la longueur du tracé, extrémités comprises.
-- **Étiquette de distance de sécurité masquable** : dans le panneau d'édition d'un artifice, bouton « Étiquette DS » pour afficher ou masquer le libellé « 20 m » du rayon (réglage du poste, s'applique aussi au PDF).
+- **Étiquette de distance de sécurité masquable** : dans le panneau d'édition d'un artifice, bouton « Étiquette DS » pour afficher ou masquer le libellé « 20 m » du rayon, artifice par artifice (conservé dans le plan, s'applique aussi au PDF).
 
 ## [0.5.5] — 2026-12-02
 

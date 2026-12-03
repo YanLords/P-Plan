@@ -296,7 +296,7 @@
           strokes.push({ layer: ray, base: 1 });
 
           // la bulle du rayon reste affichée sur le plan (pas seulement à la souris)
-          if (settings.value.showLabels && settings.value.showDsLabels) {
+          if (settings.value.showLabels && !e.hideDs) {
             ray.bindTooltip(`<b>${ds} m</b>`, {
               permanent: true,
               direction: 'top',

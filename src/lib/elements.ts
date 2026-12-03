@@ -40,6 +40,8 @@ export interface PElement {
   pointMode?: boolean;
   /** voie de sortie : icône (pastille) masquée, le tracé et sa pointe de flèche restent */
   hideIcon?: boolean;
+  /** artifice : libellé « 20 m » du rayon de sécurité masqué pour cet élément */
+  hideDs?: boolean;
   notes?: string;
 }
 

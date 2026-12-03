@@ -1,6 +1,5 @@
 <script lang="ts">
   import { store } from './store.svelte';
-  import { settings } from './settings.svelte';
   import { KIND_META, colorOf, isZone } from './elements';
   import { isTintable } from './icons';
   import { formatCoord, formatMeters, ringArea, ringLength } from './geo';
@@ -46,8 +45,8 @@
       <div class="field">
         <span>Étiquette DS</span>
         <div class="seg">
-          <button class:on={settings.value.showDsLabels} onclick={() => settings.set('showDsLabels', true)}>Affichée</button>
-          <button class:on={!settings.value.showDsLabels} onclick={() => settings.set('showDsLabels', false)}>Masquée</button>
+          <button class:on={!el.hideDs} onclick={() => store.update(el.id, { hideDs: false })}>Affichée</button>
+          <button class:on={!!el.hideDs} onclick={() => store.update(el.id, { hideDs: true })}>Masquée</button>
         </div>
       </div>
       <p class="tip">Poignée orange sur la carte pour régler le rayon à la souris.</p>

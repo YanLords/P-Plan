@@ -12,6 +12,11 @@ de bureau. Node ≥ 22.5 (utilise `node:sqlite`), **aucune dépendance à instal
 | `HOST` | interface d'écoute (défaut `0.0.0.0`) |
 | `DB_PATH` | fichier SQLite (défaut `./plans.db`) |
 | `PUBLIC_URL` | URL publique du site (`https://plans.mondomaine.fr`) ; sinon déduite de la requête |
+| `CARTEV_BASE` | URL de CarteV (`https://card.planete-pyro.com`) — active l'authentification par carte |
+| `CARTEV_REDIRECT` | URL de retour déclarée dans CarteV (`https://plans.mondomaine.fr/auth/carte/callback`) |
+| `CARTEV_TERRAIN_ID` / `CARTEV_TERRAIN_SECRET` | application CarteV « terrain » : lecture seule + localisation |
+| `CARTEV_BUREAU_ID` / `CARTEV_BUREAU_SECRET` | application CarteV « bureau » : envoi des plans en temps réel |
+| `CARTEV_SESSION_TTL` | durée d'une session locale en secondes (défaut `7200`) |
 
 ## Démarrage
 
@@ -101,6 +106,57 @@ autres, et un poste ne peut pas en révoquer un autre par accident.
 - **Jeton de partage** : une valeur aléatoire par plan, générée par le serveur, présente dans le QR
   du PDF. Elle donne uniquement la copie en lecture seule du plan. Connaître le jeton d'un plan ne
   permet pas d'en modifier un autre.
+
+## Authentification par carte CarteV (facultative)
+
+Sans `CARTEV_BASE`, le serveur se comporte comme avant : le lien de partage suffit. Dès que
+l'authentification est configurée, **le lien seul ne donne plus accès** — il faut une carte CarteV
+inscrite sur le plan.
+
+Deux applications distinctes sont déclarées dans CarteV (**Administration → Applications**) :
+
+| Rôle | Ce qu'il autorise | Effet |
+| `terrain` | lecture seule du plan + localisation | ouvre `/p/<share>` sur le téléphone |
+| `bureau` | envoi des plans en temps réel | publie sur les plans où la personne est inscrite |
+
+Chaque application a sa propre URL de retour (`…/auth/carte/callback`) et son secret. Le rôle est
+porté par l'audience de l'assertion (`aud`), donc impossible à falsifier : une carte « terrain » ne
+peut pas publier.
+
+### Inscrire une personne sur un plan
+
+Le `sub` d'une carte est **le jeton de son lien public CarteV** (`https://…/c/<sub>`). L'organisateur
+l'inscrit avec le jeton d'API du poste de conception :
+
+```bash
+curl -X POST https://plans.mondomaine.fr/api/plans/<plan>/members \
+  -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"sub":"<sub>","name":"Alice Martin","role":"terrain"}'
+```
+
+Retirer une personne coupe l'accès **immédiatement** (l'appartenance est vérifiée à chaque requête) :
+
+```bash
+curl -X DELETE https://plans.mondomaine.fr/api/plans/<plan>/members/<sub> \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Ce que voit l'artificier
+
+Il ouvre le QR du PDF → le serveur le renvoie vers CarteV → il autorise (une fois) → il arrive sur le
+plan. S'il n'est pas inscrit, il voit « votre carte n'est pas inscrite sur ce plan ». La page se
+rafraîchit d'elle-même quand une nouvelle version est publiée (flux SSE).
+
+### Révoquer
+
+| Levier | Effet |
+| retirer le membre du plan | coupe l'accès en cours, immédiatement |
+| retirer l'autorisation dans CarteV (onglet « Connexions ») | la prochaine connexion redemandera l'autorisation |
+| révoquer l'application dans CarteV (ou régénérer le jeton d'une carte) | plus aucun échange possible |
+| rotation du lien de partage (`/rotate`) | rend l'ancien QR inutilisable |
+
+Une session locale dure 2 h par défaut : une révocation côté CarteV n'interrompt pas une session
+déjà ouverte — c'est le retrait du membre qui coupe net.
 
 ## API
 

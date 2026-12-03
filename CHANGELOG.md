@@ -5,6 +5,35 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.6.0] — 2026-12-03
+
+### Ajouté
+
+- **Authentification des plans par carte CarteV** : l'artificier n'a plus besoin d'un lien public
+  qui ouvre tout — il s'authentifie avec sa carte CarteV, et le serveur vérifie la signature hors
+  ligne (aucun appel à CarteV après la connexion). Un lien de partage ne suffit plus à voir un plan.
+- **Deux rôles distincts portés par la signature** : « terrain » (lecture seule + localisation) et
+  « bureau » (envoi des plans en temps réel). Une carte terrain ne peut pas publier.
+- **Ayants droit par plan** : `POST/DELETE /api/plans/:id/members` inscrit ou retire un `sub` de
+  carte. L'appartenance est vérifiée à chaque requête : retirer quelqu'un coupe l'accès
+  immédiatement, sans attendre l'expiration de sa session.
+- **Mise à jour en temps réel** : la page terrain se rafraîchit d'elle-même quand une nouvelle
+  version du plan est publiée (flux SSE authentifié).
+
+### Modifié
+
+- La page terrain redirige vers CarteV quand la carte n'est pas (ou plus) authentifiée, et explique
+  clairement quand la carte n'est pas inscrite sur le plan.
+- Sans variables `CARTEV_*`, le serveur se comporte comme avant : la bascule se fait plan par plan.
+
+### Sécurité
+
+- Le rôle est porté par l'audience de l'assertion (`aud`), signée par CarteV : impossible de
+  publier avec une carte « terrain » en modifiant la requête.
+- Une session locale n'autorise que les plans où la personne est inscrite ; créer un plan reste
+  réservé au jeton du poste de conception.
+- Assertion expirée, signature invalide ou jeton d'échange refusé : aucun cookie posé.
+
 ## [0.5.7] — 2026-12-03
 
 ### Corrigé

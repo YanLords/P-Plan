@@ -242,3 +242,227 @@ test('envoi, publication, lecture publique, révocation', async () => {
     await new Promise((r) => server.close(r));
   }
 });
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Authentification CarteV : identité vérifiée hors ligne, deux rôles
+   (terrain = lecture + localisation, bureau = envoi des plans).
+
+   CarteV est simulée : une paire Ed25519 locale signe les assertions, et un
+   `fetch` de test répond à l'échange de jeton. Rien ne sort du processus.
+   ───────────────────────────────────────────────────────────────────────── */
+
+import { generateKeyPairSync, sign as nodeSign } from 'node:crypto';
+
+const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+const KEY_PEM = publicKey.export({ type: 'spki', format: 'pem' });
+
+const TERRAIN = { id: 'plans-terrain', secret: 'secret-terrain' };
+const BUREAU = { id: 'plans-bureau', secret: 'secret-bureau' };
+
+/** Assertion signée comme le ferait CarteV (JSON canonique identique). */
+function assertion({ sub, name, aud, expSeconds = 300 }) {
+  const sort = (v) =>
+    Array.isArray(v) ? v.map(sort)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])]))
+      : v;
+  const payload = {
+    iss: 'https://cartev.test',
+    aud,
+    sub,
+    name,
+    scope: 'identity',
+    iat: new Date().toISOString(),
+    exp: new Date(Date.now() + expSeconds * 1000).toISOString(),
+    jti: 'jti-test',
+  };
+  const signature = nodeSign(null, Buffer.from(JSON.stringify(sort(payload))), privateKey).toString('base64url');
+  return { ...payload, signature };
+}
+
+/** CarteV factice : l'échange rend l'assertion préparée par le test. */
+function fakeCartev(assertions) {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(String(init.body ?? url));
+    const doc = assertions.shift();
+    if (!doc) return { ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) };
+    return { ok: true, status: 200, json: async () => ({ access_token: 'x', token_type: 'Bearer', expires_in: 300, assertion: doc }) };
+  };
+  fetchImpl.calls = calls;
+  return fetchImpl;
+}
+
+async function startWithCartev(assertions = []) {
+  const fetchImpl = fakeCartev(assertions);
+  const app = createApp({
+    dbPath: ':memory:',
+    adminToken: ADMIN,
+    cartev: {
+      baseUrl: 'https://cartev.test',
+      redirectUri: 'https://plans.test/auth/carte/callback',
+      clients: { terrain: TERRAIN, bureau: BUREAU },
+      fetchImpl,
+      publicKeyPem: KEY_PEM,
+    },
+  });
+  await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+  return { base: `http://127.0.0.1:${app.server.address().port}`, ...app };
+}
+
+/** Déroule start → callback en simulant la réponse de CarteV. */
+async function login(base, role, next = '', doc) {
+  const r1 = await fetch(`${base}/auth/carte/start?role=${role}&next=${encodeURIComponent(next)}`, { redirect: 'manual' });
+  const authorize = new URL(r1.headers.get('location'));
+  const state = authorize.searchParams.get('state');
+  assert.ok(state, 'state présent dans l’URL d’autorisation');
+  assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
+
+  const r2 = await fetch(`${base}/auth/carte/callback?code=code-test&state=${state}`, { redirect: 'manual', headers: { cookie: '' } });
+  assert.equal(r2.status, 302);
+  return { location: r2.headers.get('location'), cookie: (r2.headers.get('set-cookie') ?? '').split(';')[0] };
+}
+
+test('CarteV : accès terrain accordé puis retiré, sans reconnexion', async () => {
+  const app = await startWithCartev([
+    assertion({ sub: 'sub-alice', name: 'Alice Martin', aud: TERRAIN.id }),
+  ]);
+  const { base, close, server } = app;
+  try {
+    await fetch(`${base}/api/plans/t1`, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(plan) });
+    const pub = await (await fetch(`${base}/api/plans/t1/publish`, { method: 'POST', headers: auth })).json();
+
+    // 1. sans session : la page renvoie vers CarteV, l'API explique où aller
+    const anon = await fetch(`${base}/p/${pub.share}`, { redirect: 'manual' });
+    assert.equal(anon.status, 302);
+    // On passe par notre propre point d'entrée : le state et le PKCE y sont créés.
+    assert.match(anon.headers.get('location'), /^\/auth\/carte\/start\?role=terrain&next=%2Fp%2F/);
+    const api = await fetch(`${base}/api/public/${pub.share}`);
+    assert.equal(api.status, 401);
+    assert.match((await api.json()).login, /auth\/carte\/start/);
+
+    // 2. connexion : session posée, mais la carte n'est pas encore inscrite
+    const session = await login(base, 'terrain', `/p/${pub.share}`, null);
+    assert.equal(session.location, `/p/${pub.share}`);
+    assert.match(session.cookie, /^cartev=/);
+    assert.equal((await fetch(`${base}/p/${pub.share}`, { headers: { cookie: session.cookie } })).status, 403);
+
+    // 3. l'organisateur inscrit la carte (jeton d'API du poste de conception)
+    const add = await fetch(`${base}/api/plans/t1/members`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ sub: 'sub-alice', name: 'Alice Martin', role: 'terrain' }),
+    });
+    assert.equal(add.status, 201);
+    const page = await fetch(`${base}/p/${pub.share}`, { headers: { cookie: session.cookie } });
+    assert.equal(page.status, 200);
+    const data = await fetch(`${base}/api/public/${pub.share}`, { headers: { cookie: session.cookie } });
+    assert.equal(data.status, 200);
+    assert.equal((await data.json()).titre, 'Feu du 14 juillet');
+
+    // 4. retrait : l'accès tombe immédiatement, sans attendre l'expiration
+    await fetch(`${base}/api/plans/t1/members/sub-alice`, { method: 'DELETE', headers: auth });
+    const after = await fetch(`${base}/api/public/${pub.share}`, { headers: { cookie: session.cookie } });
+    assert.equal(after.status, 403);
+    assert.match((await after.json()).error, /non autorisé/);
+  } finally {
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('CarteV : assertion invalide ou périmée = refus', async () => {
+  const expired = assertion({ sub: 'sub-x', name: 'X', aud: TERRAIN.id, expSeconds: -10 });
+  const app = await startWithCartev([expired]);
+  const { base, close, server } = app;
+  try {
+    const r1 = await fetch(`${base}/auth/carte/start?role=terrain`, { redirect: 'manual' });
+    const state = new URL(r1.headers.get('location')).searchParams.get('state');
+    const r2 = await fetch(`${base}/auth/carte/callback?code=c&state=${state}`, { redirect: 'manual' });
+    assert.equal(r2.status, 403);
+    assert.equal(r2.headers.get('set-cookie'), null);
+  } finally {
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('CarteV : le rôle bureau seul peut publier, et sur ses propres plans', async () => {
+  const app = await startWithCartev([
+    assertion({ sub: 'sub-bertrand', name: 'Bertrand', aud: BUREAU.id }),
+  ]);
+  const { base, close, server } = app;
+  try {
+    await fetch(`${base}/api/plans/b1`, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(plan) });
+    await (await fetch(`${base}/api/plans/b2`, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(plan) })).json();
+    const session = await login(base, 'bureau');
+
+    // pas encore membre : refusé
+    const denied = await fetch(`${base}/api/plans/b1/publish`, { method: 'POST', headers: { cookie: session.cookie } });
+    assert.equal(denied.status, 403);
+
+    // inscrit sur b1 seulement
+    await fetch(`${base}/api/plans/b1/members`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ sub: 'sub-bertrand', name: 'Bertrand', role: 'bureau' }),
+    });
+    const ok = await fetch(`${base}/api/plans/b1/publish`, { method: 'POST', headers: { cookie: session.cookie } });
+    assert.equal(ok.status, 200);
+    const other = await fetch(`${base}/api/plans/b2/publish`, { method: 'POST', headers: { cookie: session.cookie } });
+    assert.equal(other.status, 403);
+
+    // une session terrain ne suffit pas pour publier
+    const terrainCall = await fetch(`${base}/api/plans/b1/publish`, { method: 'POST' });
+    assert.equal(terrainCall.status, 401);
+  } finally {
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('CarteV : le terrain est prévenu en temps réel quand une version est publiée', async () => {
+  const app = await startWithCartev([
+    assertion({ sub: 'sub-alice', name: 'Alice Martin', aud: TERRAIN.id }),
+  ]);
+  const { base, close, server } = app;
+  const abort = new AbortController();
+  try {
+    await fetch(`${base}/api/plans/s1`, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(plan) });
+    const pub = await (await fetch(`${base}/api/plans/s1/publish`, { method: 'POST', headers: auth })).json();
+    await fetch(`${base}/api/plans/s1/members`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ sub: 'sub-alice', name: 'Alice Martin', role: 'terrain' }),
+    });
+    const session = await login(base, 'terrain', `/p/${pub.share}`);
+
+    const stream = await fetch(`${base}/api/public/${pub.share}/stream`, {
+      headers: { cookie: session.cookie },
+      signal: abort.signal,
+    });
+    assert.equal(stream.status, 200);
+    assert.match(stream.headers.get('content-type'), /text\/event-stream/);
+
+    // Une republication doit arriver sur le flux.
+    const reader = stream.body.getReader();
+    await fetch(`${base}/api/plans/s1/publish`, { method: 'POST', headers: auth });
+    const received = await Promise.race([
+      (async () => {
+        let buffer = '';
+        while (!buffer.includes('updatedAt')) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += new TextDecoder().decode(value);
+        }
+        return buffer;
+      })(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('flux silencieux')), 3000)),
+    ]);
+    assert.match(received, /"updatedAt"/);
+  } finally {
+    abort.abort();
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});

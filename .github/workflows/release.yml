@@ -122,7 +122,9 @@ jobs:
 
   manifest:
     needs: release
-    if: ${{ github.ref_type == 'tag' }}
+    # même si une plateforme échoue : le manifeste doit partir avec les builds disponibles,
+    # sinon /releases/latest/download/latest.json répond 404 et les mises à jour cassent partout.
+    if: ${{ always() && github.ref_type == 'tag' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -179,5 +181,7 @@ jobs:
             add windows-x86_64 "$WIN" "$WIN"
             printf '\n  }\n}\n'
           } > latest.json
+          # aucun artefact exploitable : ne pas publier un manifeste vide
+          if [ $first -eq 1 ]; then echo "aucune plateforme construite : manifeste non publié"; exit 0; fi
           cat latest.json
           gh release upload "$TAG" --repo "$PUBLIC_REPO" latest.json --clobber

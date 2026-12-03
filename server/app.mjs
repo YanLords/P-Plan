@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { createCartevAuth } from './auth.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PAGE = join(HERE, 'public', 'index.html');
@@ -95,8 +96,51 @@ function readBody(req) {
   });
 }
 
-export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = '', pagePath = PAGE } = {}) {
+export function createApp({
+  dbPath = ':memory:',
+  adminToken = '',
+  publicUrl = '',
+  pagePath = PAGE,
+  cartev = {},
+} = {}) {
   const db = new DatabaseSync(dbPath);
+
+  /*
+   * Authentification CarteV (facultative) : deux applications déclarées côté
+   * CarteV — « terrain » (lecture seule + localisation) et « bureau » (envoi
+   * des plans en temps réel). Sans configuration, le comportement historique
+   * est conservé (lien de partage seul), ce qui permet une bascule progressive.
+   */
+  const auth = createCartevAuth({
+    db,
+    baseUrl: cartev.baseUrl ?? process.env.CARTEV_BASE ?? '',
+    redirectUri: cartev.redirectUri ?? process.env.CARTEV_REDIRECT ?? '',
+    clients: cartev.clients ?? {
+      terrain: {
+        id: process.env.CARTEV_TERRAIN_ID ?? '',
+        secret: process.env.CARTEV_TERRAIN_SECRET ?? '',
+      },
+      bureau: {
+        id: process.env.CARTEV_BUREAU_ID ?? '',
+        secret: process.env.CARTEV_BUREAU_SECRET ?? '',
+      },
+    },
+    fetchImpl: cartev.fetchImpl ?? cartev.fetch ?? fetch,
+    publicKeyPem: cartev.publicKeyPem ?? '',
+  });
+
+  /* Abonnés au flux temps réel d'un plan (SSE), par lien de partage. */
+  const streams = new Map();
+  let heartbeat = null;
+  const notifyPlan = (share) => {
+    for (const res of streams.get(share) ?? []) {
+      try {
+        res.write(`data: ${JSON.stringify({ updatedAt: Date.now() })}\n\n`);
+      } catch {
+        /* le client est parti : on le retirera à sa déconnexion */
+      }
+    }
+  };
   db.exec(`CREATE TABLE IF NOT EXISTS plans (
     id TEXT PRIMARY KEY,
     share TEXT NOT NULL UNIQUE,
@@ -184,6 +228,50 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
     return { from, to };
   }
 
+  const escapeHtml = (v) =>
+    String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+  /** Page « pas d'accès » : on explique qui est connecté et quoi faire. */
+  const deniedPage = (name) => `<!doctype html><meta charset="utf-8">
+<title>Plan non accessible</title>
+<body style="font-family:system-ui;padding:32px;max-width:34rem;margin:auto;line-height:1.5">
+<h1 style="font-size:1.15rem;margin:0 0 12px">Ce plan n'est pas accessible</h1>
+<p>La carte de <strong>${escapeHtml(name)}</strong> n'est pas inscrite sur ce plan.</p>
+<p>Demandez à l'organisateur de vous ajouter, puis rechargez cette page.</p>
+</body>`;
+
+  /**
+   * Accès terrain. Sans configuration CarteV, l'ancien comportement (lien de
+   * partage seul) est conservé ; dès qu'elle est active, il faut une session
+   * « terrain » ET l'appartenance au plan.
+   */
+  const loginFor = (share) =>
+    `/auth/carte/start?role=terrain&next=${encodeURIComponent(`/p/${share}`)}`;
+
+  function terrainGate(req, res, row, { html = false } = {}) {
+    if (!auth.enabled) return true;
+    const s = auth.session(req);
+    if (!s) {
+      if (html) {
+        res.writeHead(302, { location: loginFor(row.share) });
+        res.end();
+      } else {
+        json(res, 401, { error: 'authentification requise', login: loginFor(row.share) });
+      }
+      return false;
+    }
+    if (s.role !== 'terrain' || !auth.membership.has(row.id, s.sub, 'terrain')) {
+      if (html) {
+        res.writeHead(403, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(deniedPage(s.name));
+      } else {
+        json(res, 403, { error: 'non autorisé sur ce plan', name: s.name });
+      }
+      return false;
+    }
+    return true;
+  }
+
   const shape = (row, req) => ({
     id: row.id,
     share: row.share,
@@ -198,6 +286,57 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
   const routes = {
     'GET /healthz': async (req, res) => json(res, 200, { ok: true, version: 1 }),
 
+    /* ── Authentification CarteV ─────────────────────────────────────── */
+
+    'GET /auth/carte/start': async (req, res) => {
+      if (!auth.enabled) return json(res, 503, { error: 'authentification CarteV non configurée' });
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const role = url.searchParams.get('role') === 'bureau' ? 'bureau' : 'terrain';
+      const next = url.searchParams.get('next') ?? '';
+      try {
+        res.writeHead(302, { location: auth.startUrl({ role, next: next.startsWith('/') ? next : '' }) });
+        res.end();
+      } catch {
+        json(res, 400, { error: 'rôle inconnu' });
+      }
+    },
+
+    'GET /auth/carte/callback': async (req, res) => auth.handleCallback(req, res),
+
+    'POST /auth/carte/logout': async (req, res) => auth.logout(req, res),
+
+    'GET /api/me': async (req, res) => {
+      const s = auth.session(req);
+      if (!s) return json(res, 401, { error: 'non connecté' });
+      json(res, 200, { sub: s.sub, name: s.name, role: s.role, exp: s.exp });
+    },
+
+    /* ── Ayants droit d'un plan (jeton d'API ou session bureau) ──────── */
+
+    'GET /api/plans/:id/members': async (req, res, { id }) => {
+      if (!q.get.get(id)) return json(res, 404, { error: 'plan inconnu' });
+      json(res, 200, auth.membership.list(id));
+    },
+
+    'POST /api/plans/:id/members': async (req, res, { id }) => {
+      if (!q.get.get(id)) return json(res, 404, { error: 'plan inconnu' });
+      const raw = await readBody(req);
+      const body = raw.trim() ? JSON.parse(raw) : {};
+      const sub = String(body.sub ?? '').trim();
+      const role = body.role === 'bureau' ? 'bureau' : 'terrain';
+      const name = String(body.name ?? '').trim().slice(0, 80);
+      if (!sub) return json(res, 400, { error: 'sub manquant' });
+      auth.membership.add(id, sub, name, role);
+      json(res, 201, { plan: id, sub, name, role });
+    },
+
+    'DELETE /api/plans/:id/members/:sub': async (req, res, { id, sub }) => {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const role = url.searchParams.get('role');
+      for (const r of role ? [role] : ['terrain', 'bureau']) auth.membership.remove(id, sub, r);
+      json(res, 200, { plan: id, sub, removed: true });
+    },
+
     'PUT /api/plans/:id': async (req, res, { id }) => {
       const plan = JSON.parse(await readBody(req));
       if (!validPlan(plan)) return json(res, 400, { error: 'plan invalide' });
@@ -205,7 +344,9 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
       const row = q.get.get(id);
       if (row) q.update.run(JSON.stringify(plan), now, id);
       else q.insert.run(id, newShare(), 0, JSON.stringify(plan), now);
-      json(res, 200, shape(q.get.get(id), req));
+      const fresh = q.get.get(id);
+      if (fresh.published === 1) notifyPlan(fresh.share);
+      json(res, 200, shape(fresh, req));
     },
 
     'POST /api/plans/:id/publish': async (req, res, { id }) => {
@@ -217,18 +358,21 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
       const now = Date.now();
       q.publish.run(1, now, id);
       q.window.run(win.from, win.to, now, id);
+      notifyPlan(q.get.get(id).share);
       json(res, 200, shape(q.get.get(id), req));
     },
 
     'POST /api/plans/:id/unpublish': async (req, res, { id }) => {
       if (!q.get.get(id)) return json(res, 404, { error: 'plan inconnu' });
       q.publish.run(0, Date.now(), id);
+      notifyPlan(q.get.get(id).share);
       json(res, 200, shape(q.get.get(id), req));
     },
 
     'POST /api/plans/:id/rotate': async (req, res, { id }) => {
       if (!q.get.get(id)) return json(res, 404, { error: 'plan inconnu' });
       q.share.run(newShare(), Date.now(), id);
+      notifyPlan(q.get.get(id).share);
       json(res, 200, shape(q.get.get(id), req));
     },
 
@@ -254,9 +398,36 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
       json(res, 200, tokenShape(tq.one.get(id)));
     },
 
+    /* Le terrain reçoit un signal dès qu'une nouvelle version est publiée. */
+    'GET /api/public/:share/stream': async (req, res, { share }) => {
+      const row = q.byShare.get(share);
+      if (!row || row.published !== 1) return json(res, 404, { error: 'plan non publié' });
+      if (!terrainGate(req, res, row)) return;
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-store',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      });
+      res.write('retry: 3000\n\n');
+      if (!streams.has(share)) streams.set(share, new Set());
+      streams.get(share).add(res);
+      if (!heartbeat) {
+        heartbeat = setInterval(() => {
+          for (const set of streams.values()) for (const client of set) client.write(': ping\n\n');
+        }, 25_000);
+        heartbeat.unref?.();
+      }
+      req.on('close', () => {
+        streams.get(share)?.delete(res);
+        if (!streams.get(share)?.size) streams.delete(share);
+      });
+    },
+
     'GET /api/public/:share': async (req, res, { share }) => {
       const row = q.byShare.get(share);
       if (!row || row.published !== 1) return json(res, 404, { error: 'plan non publié' });
+      if (!terrainGate(req, res, row)) return;
       if (!withinWindow(row))
         return json(res, 403, {
           error: 'hors plage',
@@ -269,6 +440,7 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
     'GET /p/:share': async (req, res, { share }) => {
       const row = q.byShare.get(share);
       if (!row || row.published !== 1) return json(res, 404, { error: 'plan non publié' });
+      if (!terrainGate(req, res, row, { html: true })) return;
       const html = await readFile(pagePath);
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });res.end(html);
     },
@@ -299,8 +471,22 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
       if (path === '/') return json(res, 200, { ok: true, service: 'planete-plan' });
 
       const isPublic =
-        path === '/healthz' || path.startsWith('/p/') || path.startsWith('/api/public/');
-      if (!isPublic && !tokenOf(req)) return json(res, 401, { error: 'jeton invalide' });
+        path === '/healthz' ||
+        path === '/api/me' ||
+        path.startsWith('/auth/carte/') ||
+        path.startsWith('/p/') ||
+        path.startsWith('/api/public/');
+      const byToken = tokenOf(req);
+      if (!isPublic && !byToken) {
+        // Écriture authentifiée par carte : réservée au rôle « bureau ».
+        const s = auth.session(req);
+        if (!s || s.role !== 'bureau') {
+          return json(res, 401, {
+            error: 'jeton invalide',
+            login: auth.enabled ? '/auth/carte/start?role=bureau' : undefined,
+          });
+        }
+      }
 
       const key = Object.keys(routes).find((r) => {
         const [method, pattern] = r.split(' ');
@@ -318,6 +504,14 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
         .forEach((p, i) => {
           if (p.startsWith(':')) params[p.slice(1)] = decodeURIComponent(path.split('/')[i]);
         });
+      // Une session « bureau » n'agit que sur les plans où elle est inscrite.
+      if (!isPublic && !byToken && params.id) {
+        const s = auth.session(req);
+        if (!q.get.get(params.id)) return json(res, 403, { error: 'création réservée au poste de conception' });
+        if (!auth.membership.has(params.id, s.sub, 'bureau')) {
+          return json(res, 403, { error: 'non autorisé sur ce plan', name: s.name });
+        }
+      }
       await routes[key](req, res, params);
     } catch (err) {
       if (err?.status === 413) return json(res, 413, { error: 'plan trop volumineux' });
@@ -327,5 +521,17 @@ export function createApp({ dbPath = ':memory:', adminToken = '', publicUrl = ''
     }
   };
 
-  return { server: createServer(handler), handler, db, close: () => db.close() };
+  return {
+    server: createServer(handler),
+    handler,
+    db,
+    auth,
+    notifyPlan,
+    close: () => {
+      if (heartbeat) clearInterval(heartbeat);
+      for (const set of streams.values()) for (const client of set) client.end?.();
+      streams.clear();
+      db.close();
+    },
+  };
 }

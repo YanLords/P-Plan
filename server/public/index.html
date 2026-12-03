@@ -560,15 +560,25 @@
       const when = (ms) =>
         new Date(ms).toLocaleString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
-      fetch(`/api/public/${encodeURIComponent(share)}`, { cache: 'no-store' })
+      const load = () =>
+        fetch(`/api/public/${encodeURIComponent(share)}`, { cache: 'no-store' })
         .then((r) =>
           r.json().then((body) => {
             if (r.ok) return body;
-            const err = new Error(r.status === 404 ? 'notfound' : r.status === 403 ? 'window' : String(r.status));
+            // 401 : la carte n'est pas authentifiée → on ouvre l'écran CarteV.
+            if (r.status === 401 && body.login) {
+              location.href = body.login;
+              throw new Error('login');
+            }
+            const err = new Error(
+              r.status === 404 ? 'notfound' : r.status === 403 ? (body?.error === 'hors plage' ? 'window' : 'denied') : String(r.status)
+            );
             err.body = body;
             throw err;
           })
         )
+
+      load()
         .then((plan) => {
           $('loading').remove();
           drawPlan(plan);
@@ -583,15 +593,29 @@
                 : b.from
                   ? `Lien actif à partir du ${when(b.from)}.`
                   : `Lien actif jusqu’au ${when(b.to)}.`;
-          } else {
+          } else if (e.message === 'denied') {
+            $('sub').textContent = 'Votre carte n’est pas inscrite sur ce plan. Demandez à l’organisateur.';
+          } else if (e.message !== 'login') {
             $('sub').textContent =
               e.message === 'notfound'
                 ? 'Ce lien a été désactivé par l’organisateur.'
                 : 'Connexion au serveur impossible.';
           }
           $('hint').hidden = true;
-          $('loading').remove();
+          $('loading')?.remove();
         });
+
+      // Version publiée en temps réel : CarteV a authentifié le terrain, le
+      // serveur prévient ce flux à chaque nouvelle version.
+      if (window.EventSource) {
+        const stream = new EventSource(`/api/public/${encodeURIComponent(share)}/stream`);
+        let first = true;
+        stream.onmessage = () => {
+          if (first) { first = false; return; }
+          location.reload();
+        };
+        stream.onerror = () => stream.close();
+      }
     </script>
   </body>
 </html>

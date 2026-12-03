@@ -108,6 +108,34 @@ export async function pingBackend(backend: Backend): Promise<boolean> {
   }
 }
 
+/** Jeton d'API d'un poste (jamais le secret : seulement son état). */
+export interface ApiToken {
+  id: string;
+  label: string;
+  created: number;
+  lastUsed: number | null;
+  revoked: boolean;
+}
+
+export async function listTokens(backend: Backend): Promise<ApiToken[]> {
+  return (await call(backend, '/api/tokens')) as ApiToken[];
+}
+
+/** Crée un jeton pour un poste ; le secret n'est renvoyé qu'ici, une seule fois. */
+export async function createToken(
+  backend: Backend,
+  label: string
+): Promise<ApiToken & { token: string }> {
+  return (await call(backend, '/api/tokens', {
+    method: 'POST',
+    body: JSON.stringify({ label }),
+  })) as ApiToken & { token: string };
+}
+
+export async function revokeToken(backend: Backend, id: string): Promise<ApiToken> {
+  return (await call(backend, `/api/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' })) as ApiToken;
+}
+
 /** Envoi silencieux après une modification du plan, une fois la publication active. */
 let syncing = false;
 let lastSent = '';

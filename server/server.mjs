@@ -12,7 +12,13 @@ const { server, handler } = createApp({
 });
 
 server.listen(port, host, () => {
-  console.log(`[planete] http://${host}:${port} — jetons ${process.env.ADMIN_TOKEN ? 'ok' : 'MANQUANT'}`);
+  console.log(`[planete] http://${host}:${port}`);
+  // ADMIN_TOKEN ne sert qu'à créer le premier jeton : les suivants se gèrent depuis l'application
+  console.log(
+    process.env.ADMIN_TOKEN
+      ? '[planete] ADMIN_TOKEN présent (amorçage des bases vides)'
+      : '[planete] ADMIN_TOKEN absent — normal si des jetons existent déjà en base'
+  );
 });
 
 // HTTPS facultatif (test sur téléphone / réseau local) : le GPS exige une origine sécurisée.

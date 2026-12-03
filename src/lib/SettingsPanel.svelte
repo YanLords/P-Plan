@@ -3,7 +3,7 @@
   import { logoDataUrl } from './media';
   import { updater } from './updater.svelte';
   import { MAX_LOGO_CHARS, companyIsEmpty, backendReady, vcardOf } from './settings-model';
-  import { pingBackend } from './publish';
+  import { createToken, listTokens, pingBackend, revokeToken, type ApiToken } from './publish';
   import {
     SHORTCUT_LABELS,
     SHORTCUT_ORDER,
@@ -37,6 +37,69 @@
   let logoError = $state('');
   let pinging = $state(false);
   let pingState = $state('');
+
+  // ---- jetons d'API du serveur (un par poste, révocables)
+  let tokens = $state<ApiToken[]>([]);
+  let tokenLabel = $state('');
+  let freshToken = $state('');
+  let tokenBusy = $state(false);
+  let tokenError = $state('');
+
+  $effect(() => {
+    if (backendReady(settings.value.backend)) void refreshTokens();
+  });
+
+  async function refreshTokens() {
+    try {
+      tokens = await listTokens(settings.value.backend);
+      tokenError = '';
+    } catch {
+      tokens = [];
+    }
+  }
+
+  async function addToken() {
+    if (tokenBusy) return;
+    tokenBusy = true;
+    tokenError = '';
+    freshToken = '';
+    try {
+      const created = await createToken(settings.value.backend, tokenLabel);
+      freshToken = created.token;
+      tokenLabel = '';
+      await refreshTokens();
+    } catch (e) {
+      tokenError = e instanceof Error ? `Création impossible : ${e.message}` : 'Création impossible';
+    } finally {
+      tokenBusy = false;
+    }
+  }
+
+  async function removeToken(id: string, label: string) {
+    if (!confirm(`Révoquer le jeton « ${label} » ? Le poste qui l'utilise ne pourra plus publier.`)) return;
+    tokenBusy = true;
+    tokenError = '';
+    try {
+      await revokeToken(settings.value.backend, id);
+      await refreshTokens();
+    } catch (e) {
+      tokenError = e instanceof Error ? `Révocation impossible : ${e.message}` : 'Révocation impossible';
+    } finally {
+      tokenBusy = false;
+    }
+  }
+
+  async function copyFreshToken() {
+    try {
+      await navigator.clipboard.writeText(freshToken);
+      pingState = 'Jeton copié';
+    } catch {
+      tokenError = 'Copie impossible : sélectionnez le jeton à la main';
+    }
+  }
+
+  const dateOf = (ms: number | null) =>
+    ms ? new Date(ms).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '—';
 
   async function testBackend() {
     if (pinging) return;
@@ -262,6 +325,61 @@
           </button>
           {#if pingState}<span class="note">{pingState}</span>{/if}
         </div>
+      </section>
+
+      <section>
+        <h3>Jetons d’accès</h3>
+        <p class="note">
+          Un jeton par poste : si un ordinateur disparaît, révoquez le sien sans toucher aux autres.
+          Le jeton saisi ci-dessus est celui de ce poste.
+        </p>
+
+        {#if tokens.length}
+          <ul class="tokens">
+            {#each tokens as t (t.id)}
+              <li class:revoked={t.revoked}>
+                <span class="tlabel">{t.label}</span>
+                <span class="tmeta">
+                  {t.revoked ? 'révoqué' : `créé le ${dateOf(t.created)}`}
+                  {#if !t.revoked && t.lastUsed}· vu le {dateOf(t.lastUsed)}{/if}
+                </span>
+                {#if !t.revoked}
+                  <button class="link" onclick={() => removeToken(t.id, t.label)} disabled={tokenBusy}>
+                    Révoquer
+                  </button>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="note">Aucun jeton lisible (serveur injoignable ou jeton sans droit).</p>
+        {/if}
+
+        <div class="token-add">
+          <input
+            type="text"
+            bind:value={tokenLabel}
+            placeholder="Nom du poste (ex. Bureau Yannick)"
+            aria-label="Nom du poste pour le nouveau jeton"
+            onkeydown={(e) => e.key === 'Enter' && addToken()}
+          />
+          <button class="ghost" onclick={addToken} disabled={tokenBusy || !backendReady(settings.value.backend)}>
+            {tokenBusy ? '…' : 'Créer'}
+          </button>
+        </div>
+
+        {#if freshToken}
+          <div class="fresh">
+            <p class="note">Copiez ce jeton maintenant : il ne sera plus affiché. Collez-le dans les réglages du poste concerné.</p>
+            <code class="token">{freshToken}</code>
+            <div class="inline">
+              <button class="ghost" onclick={copyFreshToken}>Copier</button>
+              <button class="link" onclick={() => (freshToken = '')}>Masquer</button>
+            </div>
+          </div>
+        {/if}
+
+        {#if tokenError}<p class="error">{tokenError}</p>{/if}
       </section>
 
       <section>
@@ -693,6 +811,76 @@
     align-items: center;
     gap: 8px;
     margin-top: 4px;
+  }
+
+  .tokens {
+    list-style: none;
+    margin: 0 0 8px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .tokens li {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 11.5px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: var(--bg-surface, #f6f5f3);
+  }
+
+  .tokens li.revoked {
+    opacity: 0.55;
+  }
+
+  .tokens .tlabel {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .tokens .tmeta {
+    flex: 1;
+    color: var(--text-muted);
+    text-align: right;
+  }
+
+  .token-add {
+    display: flex;
+    gap: 6px;
+  }
+
+  .token-add input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 8px;
+    border: 1px solid var(--border-card);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--text-primary);
+  }
+
+  .fresh {
+    margin-top: 8px;
+    padding: 8px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    background: var(--accent-light, #fdeedd);
+  }
+
+  .fresh .token {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    word-break: break-all;
+    background: #fff;
+    border-radius: 6px;
+    padding: 6px 8px;
+    margin-bottom: 6px;
   }
 
   .inline .note {

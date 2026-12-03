@@ -80,6 +80,85 @@ test('plage d’activation : hors bornes, le lien ne répond plus', async () => 
   }
 });
 
+test('jetons multiples : création, usage indépendant, révocation', async () => {
+  const { base, close, server } = await start();
+  try {
+    // le jeton d'ADMIN_TOKEN amorce la base et reste utilisable
+    assert.equal((await fetch(`${base}/api/tokens`, { headers: auth })).status, 200);
+
+    const created = await fetch(`${base}/api/tokens`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ label: 'Bureau Yannick' }),
+    });
+    assert.equal(created.status, 201);
+    const fresh = await created.json();
+    assert.equal(fresh.label, 'Bureau Yannick');
+    assert.match(fresh.token, /^[0-9a-f]{48}$/);
+    assert.equal(fresh.token.includes(ADMIN), false);
+
+    // le nouveau jeton travaille, et le listing ne divulgue aucun secret
+    const me = { authorization: `Bearer ${fresh.token}` };
+    assert.equal(
+      (await fetch(`${base}/api/plans/j1`, { method: 'PUT', headers: { ...me, 'content-type': 'application/json' }, body: JSON.stringify(plan) })).status,
+      200
+    );
+    const list = await (await fetch(`${base}/api/tokens`, { headers: auth })).json();
+    assert.equal(list.length, 2);
+    assert.equal(list.some((t) => 'token' in t || 'hash' in t), false);
+    assert.ok(list.every((t) => t.lastUsed > 0));
+
+    // révocation : le poste perd l'accès, les autres non
+    assert.equal((await fetch(`${base}/api/tokens/${fresh.id}`, { method: 'DELETE', headers: auth })).status, 200);
+    assert.equal((await fetch(`${base}/api/tokens`, { headers: me })).status, 401);
+    assert.equal((await fetch(`${base}/api/tokens`, { headers: auth })).status, 200);
+
+    // impossible de révoquer le dernier jeton actif (pas de verrouillage dehors)
+    const last = (await (await fetch(`${base}/api/tokens`, { headers: auth })).json()).find((t) => !t.revoked);
+    assert.equal((await fetch(`${base}/api/tokens/${last.id}`, { method: 'DELETE', headers: auth })).status, 409);
+
+    // jeton inconnu
+    assert.equal((await fetch(`${base}/api/tokens`, { headers: { authorization: 'Bearer nope' } })).status, 401);
+  } finally {
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('deux plans peuvent être exposés en même temps, chacun avec son jeton', async () => {
+  const { base, close, server } = await start();
+  try {
+    const push = async (id) => {
+      const res = await fetch(`${base}/api/plans/${id}`, {
+        method: 'PUT',
+        headers: { ...auth, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...plan, titre: `Feu ${id}` }),
+      });
+      return res.json();
+    };
+    const one = await push('feu-14-juillet');
+    const two = await push('feu-15-aout');
+    assert.notEqual(one.id, two.id);
+    assert.notEqual(one.share, two.share);
+
+    for (const id of ['feu-14-juillet', 'feu-15-aout']) {
+      assert.equal((await fetch(`${base}/api/plans/${id}/publish`, { method: 'POST', headers: auth })).status, 200);
+    }
+    const first = await (await fetch(`${base}/api/public/${one.share}`)).json();
+    const second = await (await fetch(`${base}/api/public/${two.share}`)).json();
+    assert.equal(first.titre, 'Feu feu-14-juillet');
+    assert.equal(second.titre, 'Feu feu-15-aout');
+
+    // fermer l'un laisse l'autre ouvert
+    await fetch(`${base}/api/plans/feu-14-juillet/unpublish`, { method: 'POST', headers: auth });
+    assert.equal((await fetch(`${base}/api/public/${one.share}`)).status, 404);
+    assert.equal((await fetch(`${base}/api/public/${two.share}`)).status, 200);
+  } finally {
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
 test('un ancien lien http est renvoyé vers l’URL HTTPS publiée', async () => {
   const { base, close, server } = await start('https://plans.test');
   try {

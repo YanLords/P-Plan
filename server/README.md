@@ -7,7 +7,7 @@ de bureau. Node ≥ 22.5 (utilise `node:sqlite`), **aucune dépendance à instal
 
 | Variable | Rôle |
 | --- | --- |
-| `ADMIN_TOKEN` | **obligatoire** — jeton d'API saisi dans les réglages de l'application (envoi/publication) |
+| `ADMIN_TOKEN` | jeton créé au **premier démarrage** sur une base vide ; ensuite les jetons se gèrent depuis l'application |
 | `PORT` | port d'écoute (défaut `8080`) |
 | `HOST` | interface d'écoute (défaut `0.0.0.0`) |
 | `DB_PATH` | fichier SQLite (défaut `./plans.db`) |
@@ -81,6 +81,19 @@ plans.mondomaine.fr {
 }
 ```
 
+## Jetons d'API : un par poste
+
+Chaque poste (ordinateur du concepteur, portable de secours…) reçoit **son propre jeton**, créé depuis
+**Réglages → Localisation terrain → Jetons d'accès**. Un jeton perdu se révoque sans toucher aux
+autres, et un poste ne peut pas en révoquer un autre par accident.
+
+- Les jetons sont stockés **hachés** (SHA-256) : la base ne contient aucun secret utilisable.
+- Le jeton en clair n'est affiché **qu'une fois**, à sa création.
+- Le dernier jeton actif ne peut pas être révoqué (pas de verrouillage dehors) ; il faut en créer un
+  autre d'abord.
+- `ADMIN_TOKEN` ne sert qu'à amorcer une base vide ; une fois des jetons créés, la variable peut être
+  retirée de l'environnement.
+
 ## Deux jetons, deux rôles
 
 - **Jeton d'API** (`ADMIN_TOKEN`) : réservé à l'application de conception. Il autorise l'envoi des
@@ -100,6 +113,9 @@ Toutes les routes `/api/plans/…` exigent `Authorization: Bearer $ADMIN_TOKEN`.
 | `POST /api/plans/:id/publish` | ouvre le lien terrain (jeton conservé) ; corps facultatif `{"from":<ms>,"to":<ms>}` = plage d'activation |
 | `POST /api/plans/:id/unpublish` | ferme le lien terrain |
 | `POST /api/plans/:id/rotate` | nouveau jeton : les QR déjà imprimés cessent de fonctionner |
+| `GET /api/tokens` | liste des jetons d'API (sans les secrets) |
+| `POST /api/tokens` | crée un jeton `{"label":"Bureau Yannick"}` — le secret n'est renvoyé qu'ici |
+| `DELETE /api/tokens/:id` | révoque un jeton (refusé pour le dernier actif) |
 | `GET /api/public/:share` | plan publié, expurgé des champs internes |
 | `GET /p/:share` | page terrain (boussole) |
 
@@ -176,15 +192,9 @@ plans.mondomaine.fr {
 - **N'exposer que le jour du tir** : plage d'activation (début et fin) dans le panneau Terrain. Hors
   bornes, `GET /api/public/:share` répond 403 et la page terrain affiche les horaires au lieu du plan.
 - **QR perdu ou diffusé** : « Nouveau lien » dans le panneau Terrain — réimprimer le PDF.
-- **Jeton d'API compromis** :
-
-```bash
-printf 'ADMIN_TOKEN=%s\n' "$(openssl rand -hex 32)" | sudo tee /etc/planete-plan.env >/dev/null
-sudo systemctl restart planete-plan
-```
-
-  Puis saisir le nouveau jeton dans les réglages de l'application. Les jetons de partage restent
-  valables : les QR imprimés continuent de fonctionner.
+- **Jeton d'API compromis** : créer un jeton neuf dans **Réglages → Jetons d'accès**, le saisir sur le
+  poste concerné, puis révoquer l'ancien. Aucun redémarrage, les jetons de partage restent valables et
+  les QR déjà imprimés continuent de fonctionner.
 
 ### À ne pas faire
 

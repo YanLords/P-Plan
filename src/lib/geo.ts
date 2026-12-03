@@ -69,6 +69,29 @@ export function repeatPoints(ring: [number, number][], spacing: number): [number
   return pts;
 }
 
+/**
+ * `count` points équidistants le long d'un tracé ouvert, extrémités comprises.
+ * Un seul point demandé : au milieu du tracé (pas au départ).
+ */
+export function evenPoints(ring: [number, number][], count: number): [number, number][] {
+  const n = Math.floor(count);
+  const total = ringLength(ring);
+  if (n < 1 || !(total > 0)) return [];
+  const targets = n === 1 ? [total / 2] : Array.from({ length: n }, (_, i) => (total * i) / (n - 1));
+  const out: [number, number][] = [];
+  let seg = 0;
+  let acc = 0;
+  for (const d of targets) {
+    while (seg < ring.length - 2 && acc + haversine(ring[seg], ring[seg + 1]) < d) {
+      acc += haversine(ring[seg], ring[seg + 1]);
+      seg++;
+    }
+    const a = ring[seg];
+    out.push(d - acc <= 0 ? [a[0], a[1]] : destinationPoint(a[0], a[1], d - acc, bearingOf(a, ring[seg + 1])));
+  }
+  return out;
+}
+
 export function destinationPoint(
   lat: number,
   lng: number,

@@ -92,6 +92,8 @@ test('sanitizeSettings : données corrompues -> défauts, champs valides conserv
   const badBase = sanitizeSettings({ defaultBase: 'ignoré' });
   assert.equal(badBase.defaultBase, 'osm');
   assert.equal(sanitizeSettings({ showStreetNames: false }).showStreetNames, false);
+  assert.equal(partial.showDsLabels, true, 'étiquettes DS affichées par défaut');
+  assert.equal(sanitizeSettings({ showDsLabels: false }).showDsLabels, false);
 
   const custom = sanitizeSettings({ shortcuts: { select: '', artifice: 'k', marqueur: '!!' } });
   assert.equal(custom.shortcuts.select, '', 'touche volontairement vidée conservée');

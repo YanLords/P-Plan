@@ -296,7 +296,7 @@
           strokes.push({ layer: ray, base: 1 });
 
           // la bulle du rayon reste affichée sur le plan (pas seulement à la souris)
-          if (settings.value.showLabels) {
+          if (settings.value.showLabels && settings.value.showDsLabels) {
             ray.bindTooltip(`<b>${ds} m</b>`, {
               permanent: true,
               direction: 'top',
@@ -625,7 +625,7 @@
         ? 'Cliquez un élément pour l’éditer · glissez pour déplacer'
         : shaping
           ? canSpread(store.tool) && store.spreadTrace
-            ? 'Cliquez les sommets · glissez pour ajuster · Entrée : répartition tous les X m le long du tracé'
+            ? 'Cliquez les sommets · glissez pour ajuster · Entrée : répartition équidistante des engins le long du tracé'
             : 'Cliquez les sommets · glissez pour ajuster · Entrée pour terminer'
           : isKindTool(store.tool)
             ? `Cliquez sur la carte pour placer : ${store.tool === 'zone_public' && store.publicIcon ? 'icône zone public' : KIND_META[store.tool].label}`
@@ -767,7 +767,15 @@
     <div class="draft-bar">
       <span>{store.draft.length} point{store.draft.length > 1 ? 's' : ''}</span>
       {#if canSpread(store.tool) && store.spreadTrace}
-        <label class="step">tous les <input type="number" min="1" bind:value={store.spreadSpacing} /> m</label>
+        <div class="seg">
+          <button class:on={!store.spreadEven} onclick={() => (store.spreadEven = false)}>Tous les X m</button>
+          <button class:on={store.spreadEven} onclick={() => (store.spreadEven = true)}>N engins</button>
+        </div>
+        {#if store.spreadEven}
+          <label class="step"><input type="number" min="1" bind:value={store.spreadCount} /> engins</label>
+        {:else}
+          <label class="step">tous les <input type="number" min="1" bind:value={store.spreadSpacing} /> m</label>
+        {/if}
         {#if store.tool === 'artifice'}
           <label class="step">DS <input type="number" min="0" value={store.spreadDs} oninput={(e) => (store.spreadDs = snapDistance(e.currentTarget.valueAsNumber))} /> m</label>
         {/if}
@@ -849,6 +857,27 @@
 
   .draft-bar .step input {
     width: 52px;
+  }
+
+  .draft-bar .seg {
+    display: flex;
+    border: 1px solid var(--border-card);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .draft-bar .seg button {
+    border: none;
+    background: none;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+    color: var(--text-muted);
+  }
+
+  .draft-bar .seg button.on {
+    background: var(--accent);
+    color: #fff;
   }
 
   .draft-bar .step input[type='color'] {

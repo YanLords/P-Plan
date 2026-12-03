@@ -50,6 +50,12 @@ class UpdaterStore {
 
   async init(): Promise<void> {
     this.cooldown = restartCooldown();
+    // aperçu des nouveautés hors Tauri : ?news=0.5.6 dans l'URL
+    const forced = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('news') : null;
+    if (forced) {
+      this.freshVersion = forced;
+      return;
+    }
     if (!isTauri()) return;
     try {
       const { getVersion } = await import('@tauri-apps/api/app');

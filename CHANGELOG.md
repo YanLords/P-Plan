@@ -3,7 +3,12 @@
 Toutes les évolutions notables de **Planete Plan** sont consignées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnage [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [0.5.6] — 2026-12-03
+
+### Ajouté
+
+- **Répartition équidistante** : en tracé d'artifices (Tab), choix entre « tous les X m » et « N engins » — les N engins sont répartis à intervalles réguliers sur toute la longueur du tracé, extrémités comprises.
+- **Étiquette de distance de sécurité masquable** : dans le panneau d'édition d'un artifice, bouton « Étiquette DS » pour afficher ou masquer le libellé « 20 m » du rayon (réglage du poste, s'applique aussi au PDF).
 
 ## [0.5.5] — 2026-12-02
 

@@ -5,7 +5,9 @@
 
   const entry = $derived(updater.freshVersion ? changelogFor(updater.freshVersion, raw) : null);
   // la localisation terrain a sa propre illustration animée (QR scanné -> boussole)
-  const showTerrain = $derived(!!entry?.version.startsWith('0.5'));
+  const showTerrain = $derived(/^0\.5\.[0-5]$/.test(entry?.version ?? ''));
+  // 0.5.6 : tracé réparti équidistant + étiquette de distance masquable
+  const showSpread = $derived(entry?.version === '0.5.6');
 
   /** Motif de QR décoratif, déterministe : aucun code n'est encodé ici. */
   const MODULES: [number, number][] = (() => {
@@ -33,7 +35,24 @@
     </header>
 
     <div class="body">
-      {#if showTerrain}
+      {#if showSpread}
+        <div class="illus" aria-hidden="true">
+          <svg class="spread" viewBox="0 0 120 78">
+            <path class="trace" d="M8 62 L48 22 L78 48 L112 28" pathLength="100" />
+            <g class="pin">
+              <circle cx="8" cy="62" r="3.2" style="--i:0" />
+              <circle cx="32" cy="38" r="3.2" style="--i:1" />
+              <circle cx="56.5" cy="29.5" r="3.2" style="--i:2" />
+              <circle cx="83" cy="45" r="3.2" style="--i:3" />
+              <circle cx="112" cy="28" r="3.2" style="--i:4" />
+            </g>
+            <g class="ds">
+              <rect x="18" y="14" width="28" height="11" rx="3" />
+              <text x="32" y="22">20 m</text>
+            </g>
+          </svg>
+        </div>
+      {:else if showTerrain}
         <div class="illus" aria-hidden="true">
           <svg class="qr" viewBox="0 0 29 29">
             <g fill="#fff">
@@ -75,18 +94,19 @@
 <style>
   .news {
     position: fixed;
-    right: 18px;
-    bottom: 18px;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
     z-index: 910;
-    width: 330px;
-    max-height: 70vh;
+    width: min(460px, calc(100vw - 48px));
+    max-height: 80vh;
     display: flex;
     flex-direction: column;
-    padding: 12px 14px 12px;
-    border-radius: 12px;
+    padding: 18px 20px 16px;
+    border-radius: 16px;
     border: 1px solid var(--border-card, #e4e4e4);
     background: #fff;
-    box-shadow: 0 14px 38px rgba(0, 0, 0, 0.18);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
   }
 
   header {
@@ -97,23 +117,23 @@
   }
 
   .tag {
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.5px;
     color: #a35c14;
     background: var(--accent-light, #fdeedd);
     border-radius: 999px;
-    padding: 2px 7px;
+    padding: 3px 9px;
   }
 
   header strong {
-    font-size: 13px;
+    font-size: 15px;
     color: var(--text-primary);
   }
 
   .date {
-    font-size: 10.5px;
+    font-size: 11.5px;
     color: var(--text-muted);
     margin-left: auto;
   }
@@ -122,7 +142,7 @@
     border: 0;
     background: none;
     cursor: pointer;
-    font-size: 17px;
+    font-size: 20px;
     line-height: 1;
     color: var(--text-muted);
     padding: 0 2px;
@@ -130,15 +150,15 @@
 
   .body {
     overflow-y: auto;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
 
   /* ---- illustration animée : QR scanné puis boussole ---- */
   .illus {
     position: relative;
-    height: 104px;
-    margin: 2px 0 10px;
-    border-radius: 10px;
+    height: 130px;
+    margin: 2px 0 12px;
+    border-radius: 12px;
     background: radial-gradient(circle at 50% 40%, #1f1f1f, #0b0b0b 72%);
     overflow: hidden;
   }
@@ -147,8 +167,8 @@
     position: absolute;
     top: 50%;
     left: 50%;
-    width: 78px;
-    height: 78px;
+    width: 96px;
+    height: 96px;
     transform: translate(-50%, -50%);
   }
 
@@ -231,9 +251,85 @@
     .compass { animation: none; opacity: 1; }
   }
 
+  /* ---- illustration animée : tracé puis répartition équidistante ---- */
+  .illus .spread {
+    width: 130px;
+    height: 85px;
+    animation: spreadCycle 5s ease-in-out infinite;
+  }
+
+  .trace {
+    fill: none;
+    stroke: #fca04b;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    animation: drawTrace 5s cubic-bezier(0.3, 0, 0.4, 1) infinite;
+  }
+
+  .pin circle {
+    fill: #fff;
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: popPin 5s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+    animation-delay: calc(1.5s + var(--i) * 0.28s);
+  }
+
+  .ds {
+    opacity: 0;
+    animation: dsFlash 5s ease-in-out infinite;
+    animation-delay: 3.1s;
+  }
+
+  .ds rect {
+    fill: #1f1f1f;
+    stroke: #fca04b;
+    stroke-width: 1;
+  }
+
+  .ds text {
+    fill: #fff;
+    font-size: 7px;
+    font-weight: 600;
+    text-anchor: middle;
+  }
+
+  @keyframes spreadCycle {
+    0% { opacity: 0; }
+    3%, 92% { opacity: 1; }
+    97%, 100% { opacity: 0; }
+  }
+
+  @keyframes drawTrace {
+    0% { stroke-dashoffset: 100; }
+    28%, 100% { stroke-dashoffset: 0; }
+  }
+
+  @keyframes popPin {
+    0% { opacity: 0; transform: scale(0); }
+    4% { opacity: 1; transform: scale(1.25); }
+    7%, 100% { opacity: 1; transform: scale(1); }
+  }
+
+  @keyframes dsFlash {
+    0%, 5% { opacity: 0; }
+    12%, 48% { opacity: 1; }
+    60%, 100% { opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spread, .trace, .pin circle, .ds { animation: none; }
+    .spread { opacity: 1; }
+    .trace { stroke-dashoffset: 0; }
+    .pin circle { opacity: 1; }
+  }
+
   .group {
-    margin: 8px 0 3px;
-    font-size: 9.5px;
+    margin: 10px 0 4px;
+    font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.4px;
@@ -242,14 +338,14 @@
 
   ul {
     margin: 0;
-    padding-left: 15px;
+    padding-left: 18px;
   }
 
   li {
-    font-size: 11.5px;
-    line-height: 1.35;
+    font-size: 13px;
+    line-height: 1.4;
     color: var(--text-secondary);
-    margin-bottom: 3px;
+    margin-bottom: 4px;
   }
 
   .ok {
@@ -257,10 +353,10 @@
     background: var(--accent);
     color: #fff;
     font-weight: 600;
-    font-size: 12px;
+    font-size: 13.5px;
     font-family: inherit;
-    border-radius: 8px;
-    padding: 7px;
+    border-radius: 9px;
+    padding: 9px;
     cursor: pointer;
   }
 </style>

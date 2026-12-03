@@ -1,7 +1,7 @@
 import type { Kind, PElement, Plan, Tool } from './elements';
 import { KIND_META, canSpread, cloneElement, isKindTool, isShape, isZone, sanitizePlan } from './elements';
 import { History } from './history';
-import { repeatPoints, ringCentroid, snapDistance } from './geo';
+import { evenPoints, repeatPoints, ringCentroid, snapDistance } from './geo';
 import { settings } from './settings.svelte';
 
 export const LS_KEY = 'plan-de-feu:autosave';
@@ -113,6 +113,10 @@ class PlanStore {
   spreadTrace = $state(false);
   /** pas (m) de la répartition en mode tracé artifice */
   spreadSpacing = $state(50);
+  /** répartition en N engins équidistants plutôt qu'en pas métrique */
+  spreadEven = $state(false);
+  /** nombre d'engins de la répartition équidistante */
+  spreadCount = $state(10);
   /** distance de sécurité (m) portée par les artifices répartis (défaut 20 si vide/0) */
   spreadDs = $state(20);
   /** couleur des artifices répartis ('' = défaut du type) */
@@ -249,7 +253,9 @@ class PlanStore {
       const min = 1;
       if (ring.length < min) return false;
       const points = ring.map((p) => [...p] as [number, number]);
-      const placed = repeatPoints(points, this.spreadSpacing);
+      const placed = this.spreadEven
+        ? evenPoints(points, this.spreadCount)
+        : repeatPoints(points, this.spreadSpacing);
       // ds 0/vide → défaut 20 m posé par addPoint ; couleur vide → défaut du type
       const extra: Partial<PElement> = {
         ...(kind === 'artifice' ? { ds: this.spreadDs > 0 ? this.spreadDs : undefined } : {}),

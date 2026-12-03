@@ -16,6 +16,7 @@ import {
   scaleBarLength,
   scaleDenominator,
   repeatPoints,
+  evenPoints,
 } from './geo.ts';
 
 test('résolution Web Mercator au zoom 0 / équateur', () => {
@@ -181,6 +182,46 @@ test('scaleBarLength : valeurs rondes 1-2-5, jamais plus large que maxMm', () =>
 
   assert.deepEqual(scaleBarLength(0, 40), { meters: 0, mm: 0 });
   assert.deepEqual(scaleBarLength(16, 0), { meters: 0, mm: 0 });
+});
+
+test('evenPoints : N points équidistants, extrémités comprises', () => {
+  // ligne de ~111,32 m (0,001° de longitude à l'équateur)
+  const ring: [number, number][] = [
+    [0, 0],
+    [0, 0.001],
+  ];
+  const len = haversine(ring[0], ring[1]);
+
+  // 3 points : départ, milieu, arrivée
+  const p3 = evenPoints(ring, 3);
+  assert.equal(p3.length, 3);
+  assert.ok(haversine(p3[0], ring[0]) < 0.5, 'le 1er point est au départ');
+  assert.ok(haversine(p3[1], [0, 0.0005]) < 0.5, 'le 2e au milieu');
+  assert.ok(haversine(p3[2], ring[1]) < 0.5, 'le 3e à l’arrivée');
+
+  // distances cumulées régulièrement réparties
+  const p5 = evenPoints(ring, 5);
+  assert.equal(p5.length, 5);
+  p5.forEach((p, i) => assert.ok(Math.abs(haversine(ring[0], p) - (len * i) / 4) < 0.5));
+
+  // un seul point : au milieu, pas au départ
+  const p1 = evenPoints(ring, 1);
+  assert.equal(p1.length, 1);
+  assert.ok(haversine(p1[0], [0, 0.0005]) < 0.5);
+
+  // zigzag : l'équidistance suit la longueur du tracé, pas la ligne droite
+  const zig: [number, number][] = [
+    [0, 0],
+    [0, 0.0005],
+    [0.0005, 0.0005],
+  ];
+  const z3 = evenPoints(zig, 3);
+  assert.equal(z3.length, 3);
+  assert.ok(haversine(zig[0], z3[1]) < haversine(zig[0], z3[2]), 'équidistance suit le tracé');
+
+  // cas dégénérés
+  assert.deepEqual(evenPoints(ring, 0), []);
+  assert.deepEqual(evenPoints([[0, 0]], 3), []);
 });
 
 test('repeatPoints : un point tous les X m le long du tracé', () => {

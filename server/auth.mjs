@@ -19,6 +19,9 @@ import { createHash, createPublicKey, randomBytes, verify as cryptoVerify } from
 
 const COOKIE = 'cartev';
 const TTL_SECONDS = Number(process.env.CARTEV_SESSION_TTL ?? 7200);
+/* `Secure` est indispensable en production ; désactivable pour tester en http
+   sur localhost (CARTEV_COOKIE_SECURE=0). */
+const SECURE_COOKIE = process.env.CARTEV_COOKIE_SECURE !== '0';
 
 /** Lit un cookie sans dépendance. */
 export function readCookie(req, name) {
@@ -173,7 +176,7 @@ export function createCartevAuth({
     q.purge.run(Date.now());
     q.putSession.run(sid, identity.sub, identity.name, row.role, exp, Date.now());
     res.writeHead(302, {
-      'set-cookie': `${COOKIE}=${sid}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${TTL_SECONDS}`,
+      'set-cookie': `${COOKIE}=${sid}; Path=/; HttpOnly;${SECURE_COOKIE ? ' Secure;' : ''} SameSite=Lax; Max-Age=${TTL_SECONDS}`,
       location: row.next || '/',
     });
     res.end();
@@ -190,7 +193,9 @@ export function createCartevAuth({
   function logout(req, res) {
     const sid = readCookie(req, COOKIE);
     if (sid) q.dropSession.run(sid);
-    res.writeHead(204, { 'set-cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+    res.writeHead(204, {
+      'set-cookie': `${COOKIE}=; Path=/; HttpOnly;${SECURE_COOKIE ? ' Secure;' : ''} SameSite=Lax; Max-Age=0`,
+    });
     res.end();
   }
 

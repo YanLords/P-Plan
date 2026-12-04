@@ -17,6 +17,7 @@ de bureau. Node ≥ 22.5 (utilise `node:sqlite`), **aucune dépendance à instal
 | `CARTEV_TERRAIN_ID` / `CARTEV_TERRAIN_SECRET` | application CarteV « terrain » : lecture seule + localisation |
 | `CARTEV_BUREAU_ID` / `CARTEV_BUREAU_SECRET` | application CarteV « bureau » : envoi des plans en temps réel |
 | `CARTEV_SESSION_TTL` | durée d'une session locale en secondes (défaut `7200`) |
+| `ROOM_TTL_SECONDS` | durée de sécurité d'un salon d'inscription (défaut `43200`, soit 12 h) |
 
 ## Démarrage
 
@@ -140,6 +141,45 @@ Retirer une personne coupe l'accès **immédiatement** (l'appartenance est véri
 curl -X DELETE https://plans.mondomaine.fr/api/plans/<plan>/members/<sub> \
   -H "Authorization: Bearer $TOKEN"
 ```
+
+### Salon d'inscription (enrôlement des cartes)
+
+Plutôt que de saisir des `sub` à la main, l'organisateur ouvre un **salon** depuis l'application
+(bouton Terrain → Inscription des cartes). Le salon est un lien temporaire, valable tant qu'il est
+ouvert (12 h maximum par sécurité) :
+
+```bash
+# ouvrir (ou retrouver) le salon du plan
+curl -X POST https://plans.mondomaine.fr/api/plans/<plan>/room -H "Authorization: Bearer $TOKEN"
+# { "open": true, "id": "…", "url": "https://plans.mondomaine.fr/r/…", "exp": 1767… }
+
+# suivre les arrivées
+curl https://plans.mondomaine.fr/api/plans/<plan>/room -H "Authorization: Bearer $TOKEN"
+# { "open": true, …, "arrivals": [{ "sub": "…", "name": "Marie Dupont", "ts": … }] }
+
+# fermer
+curl -X DELETE https://plans.mondomaine.fr/api/plans/<plan>/room -H "Authorization: Bearer $TOKEN"
+```
+
+L'artificier scanne le QR : il s'authentifie avec sa carte, **son `sub` est inscrit
+automatiquement** sur le plan, et il peut ouvrir le plan. Le salon n'accorde aucun autre droit.
+
+Un ajout **manuel en amont** reste possible, avec le lien de carte ou le `sub` seul :
+
+```bash
+curl -X POST …/api/plans/<plan>/members -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"sub":"https://card.planete-pyro.com/c/<sub>","name":"Marie Dupont","role":"terrain"}'
+```
+
+`GET /api/cards` liste toutes les cartes connues (nom, rôles, plans, dernier accès) — c'est ce
+qu'affiche le menu « Cartes » du studio.
+
+### Journal
+
+Chaque inscription, ajout, retrait et ouverture de plan est journalisé (`plan_events`, 5 000
+dernières lignes, un an) : `GET /api/plans/:id/events`. Les authentifications elles-mêmes restent
+dans CarteV (`/admin/audit` et l'onglet « Connexions » de la personne) : chaque journal appartient à
+qui possède l'événement.
 
 ### Ce que voit l'artificier
 

@@ -231,23 +231,28 @@ export function createApp({
   const escapeHtml = (v) =>
     String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-  /** Page « pas d'accès » : on explique qui est connecté et quoi faire. */
-  const deniedPage = (name) => `<!doctype html><meta charset="utf-8">
-<title>Plan non accessible</title>
-<body style="font-family:system-ui;padding:32px;max-width:34rem;margin:auto;line-height:1.5">
-<h1 style="font-size:1.15rem;margin:0 0 12px">Ce plan n'est pas accessible</h1>
-<p>La carte de <strong>${escapeHtml(name)}</strong> n'est pas inscrite sur ce plan.</p>
-<p>Demandez à l'organisateur de vous ajouter, puis rechargez cette page.</p>
+  /** Petite page autonome (confirmation d'inscription, refus, lien mort). */
+  const page = (title, text, extra = '') => `<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<body style="font-family:system-ui;padding:32px;max-width:32rem;margin:auto;line-height:1.55">
+<h1 style="font-size:1.15rem;margin:0 0 12px">${title}</h1>
+<p>${text}</p>
+${extra ? `<p style="margin-top:22px">${extra}</p>` : ''}
+<style>.btn{display:inline-block;background:#111;color:#fff;text-decoration:none;
+padding:12px 18px;border-radius:10px;font-size:.95rem;font-weight:500}</style>
 </body>`;
+
+  const loginFor = (share) =>
+    `/auth/carte/start?role=terrain&next=${encodeURIComponent(`/p/${share}`)}`;
 
   /**
    * Accès terrain. Sans configuration CarteV, l'ancien comportement (lien de
    * partage seul) est conservé ; dès qu'elle est active, il faut une session
    * « terrain » ET l'appartenance au plan.
+   *
+   * Chaque ouverture est journalisée (qui, quand) et met à jour « vu le … ».
    */
-  const loginFor = (share) =>
-    `/auth/carte/start?role=terrain&next=${encodeURIComponent(`/p/${share}`)}`;
-
   function terrainGate(req, res, row, { html = false } = {}) {
     if (!auth.enabled) return true;
     const s = auth.session(req);
@@ -261,14 +266,25 @@ export function createApp({
       return false;
     }
     if (s.role !== 'terrain' || !auth.membership.has(row.id, s.sub, 'terrain')) {
+      const room = openRoom(row.id);
       if (html) {
         res.writeHead(403, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(deniedPage(s.name));
+        res.end(
+          page(
+            'Ce plan n’est pas accessible',
+            `La carte de <strong>${escapeHtml(s.name)}</strong> n’est pas inscrite sur ce plan.`,
+            room
+              ? `<a class="btn" href="/r/${room.id}">M’inscrire avec ma carte</a>`
+              : 'Demandez à l’organisateur de vous ajouter, puis rechargez cette page.'
+          )
+        );
       } else {
-        json(res, 403, { error: 'non autorisé sur ce plan', name: s.name });
+        json(res, 403, { error: 'non autorisé sur ce plan', name: s.name, room: room?.id ?? null });
       }
       return false;
     }
+    auth.membership.touch(row.id, s.sub, 'terrain');
+    if (html) logEvent('opened', { planId: row.id, sub: s.sub, name: s.name, role: 'terrain' });
     return true;
   }
 
@@ -280,6 +296,57 @@ export function createApp({
     from: row.active_from === null ? null : row.active_from,
     to: row.active_to === null ? null : row.active_to,
   });
+
+  /* Salons d'inscription : un lien temporaire qui inscrit une carte sur UN plan. */
+  db.exec(`CREATE TABLE IF NOT EXISTS rooms (
+    id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    created_by TEXT,
+    exp INTEGER NOT NULL,
+    closed INTEGER NOT NULL DEFAULT 0
+  )`);
+
+  /* Journal d'accès aux plans : qui a ouvert quoi. Plafonné, purgé au-delà d'un an. */
+  db.exec(`CREATE TABLE IF NOT EXISTS plan_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL,
+    plan_id TEXT,
+    sub TEXT,
+    name TEXT,
+    action TEXT NOT NULL,
+    role TEXT,
+    room TEXT
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS plan_events_plan ON plan_events (plan_id, id DESC)');
+
+  const MAX_EVENTS = 5000;
+  const RETENTION_MS = 365 * 24 * 3600 * 1000;
+  const logEvent = (action, { planId = null, sub = null, name = null, role = null, room = null } = {}) => {
+    db.prepare('INSERT INTO plan_events (ts, plan_id, sub, name, action, role, room) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      Date.now(), planId, sub, name, action, role, room
+    );
+    db.prepare('DELETE FROM plan_events WHERE ts < ?').run(Date.now() - RETENTION_MS);
+    db.prepare(
+      'DELETE FROM plan_events WHERE id <= (SELECT id FROM plan_events ORDER BY id DESC LIMIT 1 OFFSET ?)'
+    ).run(MAX_EVENTS);
+  };
+
+  const ROOM_TTL_MS = Number(process.env.ROOM_TTL_SECONDS ?? 12 * 3600) * 1000;
+  const baseUrlOf = (req) =>
+    String(publicUrl || `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}`).replace(/\/+$/, '');
+  const roomUrl = (req, id) => `${baseUrlOf(req)}/r/${id}`;
+
+  /** Salon ouvert (non fermé, non expiré) du plan, ou null. */
+  const openRoom = (planId) =>
+    db.prepare('SELECT * FROM rooms WHERE plan_id = ? AND closed = 0 AND exp > ? ORDER BY exp DESC').get(planId, Date.now()) ?? null;
+
+  /** Extrait le `sub` d'un lien de carte CarteV (…/c/<sub>) ou le retourne tel quel. */
+  function normalizeSub(value) {
+    const raw = String(value ?? '').trim();
+    if (!raw) return '';
+    const match = raw.match(/\/c\/([A-Za-z0-9_-]+)\/?$/);
+    return match ? match[1] : raw;
+  }
 
   const newShare = () => randomBytes(16).toString('hex');
 
@@ -322,18 +389,26 @@ export function createApp({
       if (!q.get.get(id)) return json(res, 404, { error: 'plan inconnu' });
       const raw = await readBody(req);
       const body = raw.trim() ? JSON.parse(raw) : {};
-      const sub = String(body.sub ?? '').trim();
+      // On accepte le `sub` seul ou un lien de carte CarteV (…/c/<sub>).
+      const sub = normalizeSub(body.sub);
       const role = body.role === 'bureau' ? 'bureau' : 'terrain';
       const name = String(body.name ?? '').trim().slice(0, 80);
       if (!sub) return json(res, 400, { error: 'sub manquant' });
+      const already = auth.membership.has(id, sub, role);
       auth.membership.add(id, sub, name, role);
+      if (!already) logEvent('added', { planId: id, sub, name, role });
       json(res, 201, { plan: id, sub, name, role });
     },
 
     'DELETE /api/plans/:id/members/:sub': async (req, res, { id, sub }) => {
       const url = new URL(req.url ?? '/', 'http://localhost');
       const role = url.searchParams.get('role');
-      for (const r of role ? [role] : ['terrain', 'bureau']) auth.membership.remove(id, sub, r);
+      for (const r of role ? [role] : ['terrain', 'bureau']) {
+        if (auth.membership.has(id, sub, r)) {
+          auth.membership.remove(id, sub, r);
+          logEvent('removed', { planId: id, sub, role: r });
+        }
+      }
       json(res, 200, { plan: id, sub, removed: true });
     },
 
@@ -398,6 +473,82 @@ export function createApp({
       json(res, 200, tokenShape(tq.one.get(id)));
     },
 
+    /* ── Salons d'inscription et cartes autorisées ───────────────────── */
+
+    'GET /api/cards': async (req, res) => {
+      const rows = db
+        .prepare('SELECT sub, name, role, added_at, last_seen, plan_id FROM plan_members ORDER BY added_at DESC')
+        .all();
+      const plans = new Map(db.prepare('SELECT id, json FROM plans').all().map((p) => [p.id, p]));
+      const bySub = new Map();
+      for (const row of rows) {
+        const card = bySub.get(row.sub) ?? {
+          sub: row.sub,
+          name: row.name,
+          roles: [],
+          plans: [],
+          firstSeen: row.added_at,
+          lastSeen: row.last_seen,
+        };
+        if (row.role && !card.roles.includes(row.role)) card.roles.push(row.role);
+        const plan = plans.get(row.plan_id);
+        let titre = '';
+        try {
+          titre = JSON.parse(plan?.json ?? '{}').titre ?? '';
+        } catch {
+          titre = '';
+        }
+        card.plans.push({ id: row.plan_id, titre, role: row.role });
+        card.firstSeen = Math.min(card.firstSeen ?? row.added_at, row.added_at);
+        if (row.last_seen) card.lastSeen = Math.max(card.lastSeen ?? 0, row.last_seen);
+        bySub.set(row.sub, card);
+      }
+      json(res, 200, [...bySub.values()]);
+    },
+
+    'GET /api/plans/:id/room': async (req, res, { id }) => {
+      if (!q.get.get(id)) return json(res, 404, { error: 'plan inconnu' });
+      const room = openRoom(id);
+      if (!room) return json(res, 200, { open: false });
+      const arrivals = db
+        .prepare(
+          "SELECT sub, name, ts FROM plan_events WHERE room = ? AND action = 'enrolled' ORDER BY id DESC LIMIT 50"
+        )
+        .all(room.id);
+      json(res, 200, { open: true, id: room.id, url: roomUrl(req, room.id), exp: room.exp, arrivals });
+    },
+
+    'POST /api/plans/:id/room': async (req, res, { id }) => {
+      const plan = q.get.get(id);
+      if (!plan) return json(res, 404, { error: 'plan inconnu' });
+      const author = auth.session(req)?.sub ?? 'jeton';
+      let room = openRoom(id);
+      if (!room) {
+        room = { id: randomBytes(9).toString('hex'), plan_id: id, created_by: author, exp: Date.now() + ROOM_TTL_MS };
+        db.prepare('INSERT INTO rooms (id, plan_id, created_by, exp, closed) VALUES (?, ?, ?, ?, 0)').run(
+          room.id, room.plan_id, room.created_by, room.exp
+        );
+        logEvent('room_opened', { planId: id, room: room.id, sub: author === 'jeton' ? null : author });
+      }
+      json(res, 201, { open: true, id: room.id, url: roomUrl(req, room.id), exp: room.exp });
+    },
+
+    'DELETE /api/plans/:id/room': async (req, res, { id }) => {
+      const room = openRoom(id);
+      if (room) {
+        db.prepare('UPDATE rooms SET closed = 1 WHERE id = ?').run(room.id);
+        logEvent('room_closed', { planId: id, room: room.id });
+      }
+      json(res, 200, { open: false });
+    },
+
+    'GET /api/plans/:id/events': async (req, res, { id }) => {
+      const rows = db
+        .prepare('SELECT ts, sub, name, action, role, room FROM plan_events WHERE plan_id = ? ORDER BY id DESC LIMIT 200')
+        .all(id);
+      json(res, 200, rows);
+    },
+
     /* Le terrain reçoit un signal dès qu'une nouvelle version est publiée. */
     'GET /api/public/:share/stream': async (req, res, { share }) => {
       const row = q.byShare.get(share);
@@ -435,6 +586,55 @@ export function createApp({
           to: row.active_to,
         });
       json(res, 200, publicPlan(JSON.parse(row.json)));
+    },
+
+    /*
+     * Salon d'inscription : l'artificier scanne le QR, s'authentifie avec sa
+     * carte CarteV, et son `sub` est inscrit sur le plan. Le salon ne donne
+     * aucun autre droit : il ne sert qu'à s'inscrire.
+     */
+    'GET /r/:room': async (req, res, { room }) => {
+      const row = db.prepare('SELECT * FROM rooms WHERE id = ?').get(room);
+      const expired = row && row.exp <= Date.now();
+      if (!row || row.closed === 1 || expired) {
+        res.writeHead(410, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(page('Inscription fermée', 'Cette inscription est fermée ou a expiré. Demandez un nouveau QR à l’organisateur.'));
+        return;
+      }
+      const plan = q.get.get(row.plan_id);
+      if (!plan) {
+        res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(page('Plan introuvable', 'Ce plan a été supprimé.'));
+        return;
+      }
+      const s = auth.session(req);
+      if (!s) {
+        res.writeHead(302, { location: `/auth/carte/start?role=terrain&next=${encodeURIComponent(`/r/${room}`)}` });
+        res.end();
+        return;
+      }
+      if (s.role !== 'terrain') {
+        res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(page('Carte inadaptée', 'Connectez-vous avec votre carte d’artificier (rôle terrain), pas avec celle du bureau.'));
+        return;
+      }
+      const already = auth.membership.has(plan.id, s.sub, 'terrain');
+      auth.membership.add(plan.id, s.sub, s.name, 'terrain');
+      if (!already) logEvent('enrolled', { planId: plan.id, sub: s.sub, name: s.name, role: 'terrain', room });
+      let titre = '';
+      try {
+        titre = JSON.parse(plan.json).titre ?? '';
+      } catch {
+        titre = '';
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(
+        page(
+          already ? 'Vous êtes déjà inscrit' : 'Carte inscrite',
+          `${escapeHtml(s.name)} — ${titre ? `plan « ${escapeHtml(titre)} »` : 'plan'}.`,
+          `<a class="btn" href="/p/${plan.share}">Ouvrir le plan</a>`
+        )
+      );
     },
 
     'GET /p/:share': async (req, res, { share }) => {
@@ -475,6 +675,7 @@ export function createApp({
         path === '/api/me' ||
         path.startsWith('/auth/carte/') ||
         path.startsWith('/p/') ||
+        path.startsWith('/r/') ||
         path.startsWith('/api/public/');
       const byToken = tokenOf(req);
       if (!isPublic && !byToken) {

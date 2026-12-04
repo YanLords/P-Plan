@@ -466,3 +466,158 @@ test('CarteV : le terrain est prévenu en temps réel quand une version est publ
     await new Promise((r) => server.close(r));
   }
 });
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Salons d'inscription et cartes autorisées
+   ───────────────────────────────────────────────────────────────────────── */
+
+test('salon : inscription automatique, fermeture, expiration', async () => {
+  const app = await startWithCartev([
+    assertion({ sub: 'sub-alice', name: 'Alice Martin', aud: TERRAIN.id }),
+  ]);
+  const { base, close, server, db } = app;
+  try {
+    await fetch(`${base}/api/plans/r1`, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(plan) });
+    const pub = await (await fetch(`${base}/api/plans/r1/publish`, { method: 'POST', headers: auth })).json();
+
+    // salon fermé par défaut
+    assert.deepEqual(
+      await (await fetch(`${base}/api/plans/r1/room`, { headers: auth })).json(),
+      { open: false }
+    );
+
+    // ouverture
+    const room = await (await fetch(`${base}/api/plans/r1/room`, { method: 'POST', headers: auth })).json();
+    assert.equal(room.open, true);
+    assert.match(room.url, /\/r\/[0-9a-f]+$/);
+
+    // la page du salon renvoie vers CarteV sans session
+    const anon = await fetch(`${base}/r/${room.id}`, { redirect: 'manual' });
+    assert.equal(anon.status, 302);
+    assert.match(anon.headers.get('location'), /auth\/carte\/start\?role=terrain/);
+
+    // carte authentifiée : inscription immédiate
+    const session = await login(base, 'terrain');
+    const joined = await fetch(`${base}/r/${room.id}`, { headers: { cookie: session.cookie } });
+    assert.equal(joined.status, 200);
+    assert.match(await joined.text(), /Carte inscrite/);
+
+    // elle est membre : le plan s'ouvre, et l'arrivée apparaît dans le salon
+    assert.equal((await fetch(`${base}/api/public/${pub.share}`, { headers: { cookie: session.cookie } })).status, 200);
+    const state = await (await fetch(`${base}/api/plans/r1/room`, { headers: auth })).json();
+    assert.equal(state.open, true);
+    assert.equal(state.arrivals[0].name, 'Alice Martin');
+
+    // revisiter le salon ne duplique pas l'arrivée
+    await fetch(`${base}/r/${room.id}`, { headers: { cookie: session.cookie } });
+    const again = await (await fetch(`${base}/api/plans/r1/room`, { headers: auth })).json();
+    assert.equal(again.arrivals.length, 1);
+
+    // fermeture : le QR du salon ne sert plus à rien
+    await fetch(`${base}/api/plans/r1/room`, { method: 'DELETE', headers: auth });
+    const closed = await fetch(`${base}/r/${room.id}`, { headers: { cookie: session.cookie } });
+    assert.equal(closed.status, 410);
+
+    // expiration : un salon oublié s'éteint tout seul
+    const room2 = await (await fetch(`${base}/api/plans/r1/room`, { method: 'POST', headers: auth })).json();
+    db.prepare('UPDATE rooms SET exp = ? WHERE id = ?').run(Date.now() - 1000, room2.id);
+    assert.equal((await fetch(`${base}/r/${room2.id}`, { headers: { cookie: session.cookie } })).status, 410);
+  } finally {
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('cartes : ajout manuel par lien, journal, dernier accès', async () => {
+  const app = await startWithCartev([
+    assertion({ sub: 'sub-alice', name: 'Alice Martin', aud: TERRAIN.id }),
+  ]);
+  const { base, close, server } = app;
+  try {
+    await fetch(`${base}/api/plans/c1`, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(plan) });
+    await fetch(`${base}/api/plans/c2`, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ ...plan, titre: 'Feu du 15 août' }) });
+    const pubC1 = await (await fetch(`${base}/api/plans/c1/publish`, { method: 'POST', headers: auth })).json();
+    await fetch(`${base}/api/plans/c2/publish`, { method: 'POST', headers: auth });
+
+    // ajout manuel en collant le lien de carte CarteV : le sub est extrait
+    const add = await fetch(`${base}/api/plans/c1/members`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ sub: 'https://card.planete-pyro.test/c/abc123XYZ', name: 'Bertrand', role: 'terrain' }),
+    });
+    assert.equal(add.status, 201);
+    assert.equal((await add.json()).sub, 'abc123XYZ');
+
+    // même carte sur un second plan, rôle différent
+    await fetch(`${base}/api/plans/c2/members`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ sub: 'abc123XYZ', name: 'Bertrand', role: 'bureau' }),
+    });
+
+    // /api/cards agrège : un compte, deux plans, deux rôles
+    const cards = await (await fetch(`${base}/api/cards`, { headers: auth })).json();
+    assert.equal(cards.length, 1);
+    assert.deepEqual(cards[0].roles.sort(), ['bureau', 'terrain']);
+    assert.equal(cards[0].plans.length, 2);
+    assert.ok(cards[0].plans.some((p) => p.titre === 'Feu du 15 août'));
+
+    // journal : ajouts tracés, et « vu le » renseigné après un vrai accès
+    const session = await login(base, 'terrain');
+    const before = await (await fetch(`${base}/api/plans/c1/events`, { headers: auth })).json();
+    assert.ok(before.some((e) => e.action === 'added'));
+
+    // retire puis remet la carte d'Alice pour ouvrir le plan
+    await fetch(`${base}/api/plans/c1/members`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ sub: 'sub-alice', name: 'Alice Martin', role: 'terrain' }),
+    });
+    await fetch(`${base}/p/${pubC1.share}`, { headers: { cookie: session.cookie } });
+    const members = await (await fetch(`${base}/api/plans/c1/members`, { headers: auth })).json();
+    const alice = members.find((m) => m.sub === 'sub-alice');
+    assert.ok(alice.last_seen, 'last_seen renseigné après ouverture');
+    const events = await (await fetch(`${base}/api/plans/c1/events`, { headers: auth })).json();
+    assert.ok(events.some((e) => e.action === 'opened' && e.name === 'Alice Martin'));
+
+    // retrait : journalisé aussi
+    await fetch(`${base}/api/plans/c1/members/abc123XYZ`, { method: 'DELETE', headers: auth });
+    const after = await (await fetch(`${base}/api/plans/c1/events`, { headers: auth })).json();
+    assert.ok(after.some((e) => e.action === 'removed' && e.sub === 'abc123XYZ'));
+    // Le retrait porte sur UN plan : la carte reste inscrite sur l'autre.
+    const rest = await (await fetch(`${base}/api/cards`, { headers: auth })).json();
+    const still = rest.find((c) => c.sub === 'abc123XYZ');
+    assert.equal(still.plans.length, 1);
+    assert.equal(still.plans[0].id, 'c2');
+    assert.ok(rest.some((c) => c.sub === 'sub-alice'));
+  } finally {
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('carte non inscrite : la page propose le salon quand il est ouvert', async () => {
+  const app = await startWithCartev([
+    assertion({ sub: 'sub-alice', name: 'Alice Martin', aud: TERRAIN.id }),
+  ]);
+  const { base, close, server } = app;
+  try {
+    await fetch(`${base}/api/plans/k1`, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(plan) });
+    const pub = await (await fetch(`${base}/api/plans/k1/publish`, { method: 'POST', headers: auth })).json();
+    const session = await login(base, 'terrain');
+
+    // sans salon : refus, pas de bouton
+    const denied = await fetch(`${base}/p/${pub.share}`, { headers: { cookie: session.cookie } });
+    assert.equal(denied.status, 403);
+    assert.doesNotMatch(await denied.text(), /M’inscrire/);
+
+    // avec salon ouvert : le bouton apparaît
+    const room = await (await fetch(`${base}/api/plans/k1/room`, { method: 'POST', headers: auth })).json();
+    const again = await fetch(`${base}/p/${pub.share}`, { headers: { cookie: session.cookie } });
+    assert.equal(again.status, 403);
+    assert.match(await again.text(), new RegExp(`/r/${room.id}`));
+  } finally {
+    close();
+    await new Promise((r) => server.close(r));
+  }
+});

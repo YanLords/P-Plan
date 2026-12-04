@@ -76,8 +76,12 @@ export function createCartevAuth({
     name TEXT NOT NULL,
     role TEXT NOT NULL,
     added_at INTEGER NOT NULL,
+    last_seen INTEGER,
     PRIMARY KEY (plan_id, sub, role)
   )`);
+  // migration : « vu le … » ajouté après coup, on migre les bases existantes
+  const memberColumns = db.prepare('PRAGMA table_info(plan_members)').all().map((c) => c.name);
+  if (!memberColumns.includes('last_seen')) db.exec('ALTER TABLE plan_members ADD COLUMN last_seen INTEGER');
 
   const q = {
     putState: db.prepare('INSERT INTO auth_states (state, role, next, verifier, exp) VALUES (?, ?, ?, ?, ?)'),
@@ -87,7 +91,8 @@ export function createCartevAuth({
     dropSession: db.prepare('DELETE FROM sessions WHERE sid = ?'),
     purge: db.prepare('DELETE FROM sessions WHERE exp <= ?'),
     member: db.prepare('SELECT 1 AS ok FROM plan_members WHERE plan_id = ? AND sub = ? AND role = ?'),
-    members: db.prepare('SELECT sub, name, role, added_at FROM plan_members WHERE plan_id = ? ORDER BY added_at'),
+    members: db.prepare('SELECT sub, name, role, added_at, last_seen FROM plan_members WHERE plan_id = ? ORDER BY added_at'),
+    touch: db.prepare('UPDATE plan_members SET last_seen = ? WHERE plan_id = ? AND sub = ? AND role = ?'),
     addMember: db.prepare('INSERT OR REPLACE INTO plan_members (plan_id, sub, name, role, added_at) VALUES (?, ?, ?, ?, ?)'),
     delMember: db.prepare('DELETE FROM plan_members WHERE plan_id = ? AND sub = ? AND role = ?'),
   };
@@ -211,6 +216,7 @@ export function createCartevAuth({
       has: (planId, sub, role) => Boolean(q.member.get(planId, sub, role)),
       list: (planId) => q.members.all(planId),
       add: (planId, sub, name, role) => q.addMember.run(planId, sub, name, role, Date.now()),
+      touch: (planId, sub, role) => q.touch.run(Date.now(), planId, sub, role),
       remove: (planId, sub, role) => q.delMember.run(planId, sub, role),
     },
   };

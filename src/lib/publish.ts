@@ -156,3 +156,6 @@ export async function syncPlan(plan: Plan, backend: Backend): Promise<RemoteRef 
     syncing = false;
   }
 }
+
+/** Appel authentifié au serveur de plans (partagé avec les cartes et les salons). */
+export { call as apiCall };

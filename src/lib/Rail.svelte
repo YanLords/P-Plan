@@ -11,6 +11,8 @@
     onPdf,
     onSettings,
     onShare,
+    onCards,
+    cardsActive = false,
     shareActive = false,
     shareOn = false,
     busy = false,
@@ -21,6 +23,8 @@
     onPdf: () => void;
     onSettings: () => void;
     onShare: () => void;
+    onCards: () => void;
+    cardsActive?: boolean;
     shareActive?: boolean;
     shareOn?: boolean;
     busy?: boolean;
@@ -222,6 +226,17 @@
       </span>
       <span class="lbl">Terrain</span>
       {#if shareOn}<span class="dot" aria-label="Plan partagé"></span>{/if}
+    </button>
+    <button
+      class="item"
+      class:active={cardsActive}
+      onclick={onCards}
+      title="Cartes CarteV autorisées sur les plans"
+    >
+      <span class="ico" style="--c:var(--accent)">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5" /><circle cx="8.5" cy="11" r="2" /><path d="M5.5 16.5c.6-1.6 1.7-2.4 3-2.4s2.4.8 3 2.4" /><path d="M15 10h4M15 13.5h4" /></svg>
+      </span>
+      <span class="lbl">Cartes</span>
     </button>
     <button class="item" onclick={onNew} title="Nouveau plan (⌘N / Ctrl+N)">
       <span class="ico" style="--c:#6B6B6B">

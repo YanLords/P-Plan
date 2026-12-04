@@ -5,6 +5,7 @@
   import PanelProps from './lib/PanelProps.svelte';
   import SettingsPanel from './lib/SettingsPanel.svelte';
   import SharePanel from './lib/SharePanel.svelte';
+  import CardsPanel from './lib/CardsPanel.svelte';
   import UpdateToast from './lib/UpdateToast.svelte';
   import WhatsNew from './lib/WhatsNew.svelte';
   import { store } from './lib/store.svelte';
@@ -27,6 +28,7 @@
   let toast = $state('');
   let showSettings = $state(false);
   let showShare = $state(false);
+  let showCards = $state(false);
 
   // taille de l'interface demandée dans les réglages
   $effect(() => {
@@ -270,6 +272,8 @@
     {busy}
     onSettings={() => (showSettings = true)}
     onShare={() => (showShare = !showShare)}
+    onCards={() => (showCards = !showCards)}
+    cardsActive={showCards}
     shareActive={showShare}
     shareOn={store.plan.remote?.published ?? false}
   />
@@ -322,6 +326,15 @@
       <PanelProps />
       {#if showSettings}
         <SettingsPanel onClose={() => (showSettings = false)} />
+      {/if}
+      {#if showCards}
+        <CardsPanel
+          onClose={() => (showCards = false)}
+          onSettings={() => {
+            showCards = false;
+            showSettings = true;
+          }}
+        />
       {/if}
       {#if showShare}
         <SharePanel

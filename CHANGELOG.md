@@ -5,6 +5,24 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.6.1] — 2026-12-03
+
+### Ajouté
+
+- **Salon d'inscription** : dans le panneau Terrain, un interrupteur ouvre un salon temporaire et
+  affiche son QR code. L'artificier le scanne, s'authentifie avec sa carte CarteV, et son compte est
+  inscrit sur le plan — sans coller d'identifiant à la main. Le salon se ferme d'un clic (ou tout
+  seul au bout de 12 h).
+- **Menu « Cartes »** : la liste des cartes CarteV inscrites — nom, identifiant, rôles, plans
+  concernés et dernier accès. Ajout manuel en collant le lien de la carte (`…/c/…`), retrait plan par
+  plan, l'accès est coupé immédiatement.
+- La page « ce plan n'est pas accessible » propose directement **« M'inscrire avec ma carte »** quand
+  un salon est ouvert sur ce plan.
+
+### Modifié
+
+- Le panneau Terrain montre le nombre de cartes inscrites et la dernière arrivée en direct.
+
 ## [0.6.0] — 2026-12-03
 
 ### Ajouté

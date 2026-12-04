@@ -3,7 +3,8 @@
   import { store } from './store.svelte';
   import { settings } from './settings.svelte';
   import { backendReady } from './settings-model';
-  import { publishPlan, pushPlan, rotateShare, unpublishPlan } from './publish';
+  import { planId, publishPlan, pushPlan, rotateShare, unpublishPlan } from './publish';
+  import { ago, closeRoom, getRoom, openRoom, type Room } from './cards';
 
   let { onClose, onSettings }: { onClose: () => void; onSettings: () => void } = $props();
 
@@ -15,6 +16,8 @@
   let status = $state('');
   let error = $state('');
   let qr = $state('');
+  let roomQr = $state('');
+  let room = $state<Room | null>(null);
   let fromInput = $state('');
   let toInput = $state('');
 
@@ -99,6 +102,67 @@
       store.setRemote(next);
       status = on ? 'Lien terrain activé' : 'Lien terrain désactivé';
     });
+  }
+
+  /** Le plan doit exister sur le serveur : c'est là que vivent les inscriptions. */
+  const remoteId = $derived(remote?.id ?? '');
+
+  // état du salon : chargé à l'ouverture du panneau, puis suivi tant qu'il est ouvert
+  $effect(() => {
+    if (!ready || !remoteId) {
+      room = null;
+      return;
+    }
+    let alive = true;
+    getRoom(backend, remoteId)
+      .then((r) => alive && (room = r))
+      .catch(() => alive && (room = null));
+    return () => {
+      alive = false;
+    };
+  });
+
+  $effect(() => {
+    if (!ready || !remoteId || !room?.open) return;
+    let alive = true;
+    const timer = setInterval(() => {
+      getRoom(backend, remoteId)
+        .then((r) => alive && (room = r))
+        .catch(() => {});
+    }, 3000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  });
+
+  // QR du salon (différent de celui du PDF : il ne sert qu'à s'inscrire)
+  $effect(() => {
+    const url = room?.open ? (room.url ?? '') : '';
+    if (!url) {
+      roomQr = '';
+      return;
+    }
+    let alive = true;
+    QRCode.toDataURL(url, { margin: 1, width: 480, errorCorrectionLevel: 'M' })
+      .then((d) => alive && (roomQr = d))
+      .catch(() => alive && (roomQr = ''));
+    return () => {
+      alive = false;
+    };
+  });
+
+  function toggleRoom(on: boolean) {
+    return run(async () => {
+      // le plan part avant l'ouverture : un salon sans plan sur le serveur ne mène à rien
+      if (on) store.setRemote(await pushPlan(store.plan, backend));
+      room = on ? await openRoom(backend, planId(store.plan)) : await closeRoom(backend, planId(store.plan));
+      status = on ? 'Salon d’inscription ouvert' : 'Salon d’inscription fermé';
+    });
+  }
+
+  function copyRoomUrl() {
+    if (room?.url) navigator.clipboard?.writeText(room.url).then(() => (status = 'Lien du salon copié'), () => {});
   }
 
   function applyWindow() {
@@ -211,6 +275,62 @@
             <p class="note">
               Tant que le partage est désactivé, le QR du PDF n’ouvre rien : le plan reste sur votre ordinateur.
             </p>
+          {/if}
+        </section>
+
+        <section>
+          <h3>Inscription des cartes</h3>
+          <p class="note">
+            Ouvrez un salon : l’artificier scanne le QR, s’authentifie avec sa carte CarteV, et son compte
+            est inscrit sur ce plan. Le salon ne donne aucun autre droit.
+          </p>
+
+          {#if !remoteId}
+            <p class="note">Envoyez d’abord le plan au serveur : les inscriptions y sont rattachées.</p>
+          {:else}
+            <div class="row">
+              <span>Salon d’inscription</span>
+              <button
+                class="switch"
+                role="switch"
+                aria-label="Ouvrir ou fermer le salon d’inscription"
+                aria-checked={room?.open ?? false}
+                class:on={room?.open ?? false}
+                disabled={busy}
+                onclick={() => toggleRoom(!room?.open)}
+              >
+                <span></span>
+              </button>
+            </div>
+
+            {#if room?.open && room.url}
+              <div class="qr">
+                {#if roomQr}
+                  <img src={roomQr} alt="QR code du salon d’inscription" width="160" height="160" />
+                {/if}
+                <div class="qr-side">
+                  <p class="note">
+                    À scanner par les artificiers avant le tir. L’inscription se ferme toute seule après
+                    12 h, ou dès que vous coupez ce bouton.
+                  </p>
+                  <p class="url monospace">{room.url}</p>
+                  <div class="inline">
+                    <button class="link" onclick={copyRoomUrl}>Copier</button>
+                    <a class="link" href={room.url} target="_blank" rel="noreferrer">Ouvrir</a>
+                  </div>
+                  <p class="note mono-small">
+                    {#if room.arrivals?.length}
+                      {room.arrivals.length} carte{room.arrivals.length > 1 ? 's' : ''} inscrite{room.arrivals.length > 1 ? 's' : ''} ·
+                      dernière : {room.arrivals[0].name || room.arrivals[0].sub.slice(0, 8)} ({ago(room.arrivals[0].ts)})
+                    {:else}
+                      Aucune carte inscrite pour l’instant.
+                    {/if}
+                  </p>
+                </div>
+              </div>
+            {:else}
+              <p class="note">Fermé : le QR du salon, s’il a été partagé, ne permet plus de s’inscrire.</p>
+            {/if}
           {/if}
         </section>
 

@@ -5,7 +5,22 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
-## [0.7.1] — 2026-12-11
+## [0.7.2] — 2026-12-10
+
+### Corrigé
+
+- **Légende : voies d’accès secours** : elles n’y figurent plus qu’**une seule fois**, quel
+  que soit le nombre de tracés sur le plan. Chaque voie ajoutait sa propre ligne ; c’est
+  désormais une ligne unique pour le type, comme le barriérage et les autres équipements
+  répétés.
+
+### Modifié
+
+- **Écran « Nouveautés »** : l’illustration animée des quatre fonds de carte (introduite en
+  0.7.0) est de nouveau affichée pour cette version — elle ne s’affichait qu’en passant
+  directement de 0.6.0 à 0.7.0.
+
+## [0.7.1] — 2026-12-10
 
 ### Ajouté
 

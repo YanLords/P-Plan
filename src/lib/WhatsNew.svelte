@@ -8,8 +8,9 @@
   const showTerrain = $derived(/^0\.5\.[0-5]$/.test(entry?.version ?? ''));
   // 0.5.6 : tracé réparti équidistant + étiquette de distance masquable
   const showSpread = $derived(entry?.version === '0.5.6');
-  // 0.7.0 : les quatre fonds de carte, la bascule est le sujet de l'illustration
-  const showBase = $derived(entry?.version === '0.7.0');
+  // 0.7.x : les quatre fonds de carte, la bascule est le sujet de l'illustration
+  // (0.7.2 garde l'animation pour ceux qui sont déjà passés en 0.7.0/0.7.1)
+  const showBase = $derived(entry?.version === '0.7.0' || entry?.version === '0.7.2');
 
   /** Motif de QR décoratif, déterministe : aucun code n'est encodé ici. */
   const MODULES: [number, number][] = (() => {

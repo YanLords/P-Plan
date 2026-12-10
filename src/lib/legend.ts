@@ -15,6 +15,8 @@ import { formatMeters, ringArea, ringLength } from './geo.ts';
  */
 export const MERGED: Kind[] = [
   'barrierage',
+  // une seule voie d'accès secours en légende, quel que soit le nombre de tracés
+  'sortie',
   'point_eau',
   'bouche_incendie',
   'bouee',

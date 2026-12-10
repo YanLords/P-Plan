@@ -19,6 +19,16 @@ test('barriérage : une seule ligne, avec la somme des longueurs', () => {
   assert.match(bar[0].details, /^3\s?3\d\d m à couvrir$/);
 });
 
+test('voies d’accès secours : une seule ligne, quel que soit le nombre de tracés', () => {
+  const rows = legendRowsFor(
+    plan([
+      { id: 's1', kind: 'sortie', label: 'Voie accès secours', lat: 0, lng: 0, ring: [[0, 0], [0, 0.01]] },
+      { id: 's2', kind: 'sortie', label: 'Voie accès secours', lat: 0, lng: 0, ring: [[0, 0], [0, 0.02]] },
+    ])
+  );
+  assert.equal(rows.filter((r) => r.kind === 'sortie').length, 1);
+});
+
 test('artifices : une ligne par couleur, pas par engin', () => {
   const rows = legendRowsFor(
     plan([

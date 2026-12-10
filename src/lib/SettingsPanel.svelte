@@ -1,5 +1,6 @@
 <script lang="ts">
   import { settings } from './settings.svelte';
+  import type { BaseKey } from './elements';
   import { logoDataUrl } from './media';
   import { updater } from './updater.svelte';
   import { MAX_LOGO_CHARS, companyIsEmpty, backendReady, vcardOf } from './settings-model';
@@ -190,10 +191,12 @@
           <select
             id="default-base"
             value={settings.value.defaultBase}
-            onchange={(e) => settings.set('defaultBase', e.currentTarget.value as 'osm' | 'sat')}
+            onchange={(e) => settings.set('defaultBase', e.currentTarget.value as BaseKey)}
           >
             <option value="osm">Plan (OpenStreetMap)</option>
             <option value="sat">Satellite (Esri)</option>
+            <option value="google">Google (hybride)</option>
+            <option value="ign">Orthophoto (IGN)</option>
           </select>
         </div>
       </section>

@@ -31,3 +31,9 @@ test('la couleur personnalisée prime sur celle du type (icône de légende PDF)
   assert.equal(colorOf({ kind: 'artifice', color: '#0B7285' }), '#0B7285');
   assert.equal(colorOf({ kind: 'artifice' }), KIND_META.artifice.color);
 });
+
+test('sanitizePlan : fond connu conservé, fond inconnu -> plan OSM', () => {
+  assert.equal(sanitizePlan(plan([]) as Plan).base, 'osm');
+  for (const base of ['sat', 'google', 'ign']) assert.equal(sanitizePlan({ ...plan([]), base } as Plan).base, base);
+  assert.equal(sanitizePlan({ ...plan([]), base: 'google-earth' } as Plan).base, 'osm');
+});

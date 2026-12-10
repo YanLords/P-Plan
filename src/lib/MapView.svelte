@@ -14,6 +14,7 @@
     isShape,
     isZone,
     TOOL_ORDER,
+    type BaseKey,
     type PElement,
   } from './elements';
   import { kindIcon } from './icons';
@@ -32,11 +33,11 @@
   /** menu contextuel (clic droit) : élément visé ou simple point de collage */
   let menu = $state<{ x: number; y: number; id: string | null; at: [number, number] } | null>(null);
   let measureMoved = false;
-  let baseKey: 'osm' | 'sat' | null = null;
+  let baseKey: BaseKey | null = null;
   let baseLayer: L.TileLayer | null = null;
   let streetNamesLayer: L.TileLayer | null = null;
 
-  const TILES = {
+  const TILES: Record<BaseKey, { url: string; attr: string; max: number; subdomains?: string }> = {
     osm: {
       url: 'https://{s}.tile.openstreetmap.de/{z}/{x}/{y}.png',
       attr: '&copy; OpenStreetMap contributors',
@@ -47,17 +48,31 @@
       attr: 'Imagery &copy; Esri',
       max: 19,
     },
+    // hybride Google : imagerie + routes + noms incrustés dans la tuile
+    google: {
+      url: 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+      attr: 'Imagery &copy; Google',
+      max: 20,
+      subdomains: '0123',
+    },
+    // orthophoto IGN, gratuite et open data (Etalab) : la référence en France
+    ign: {
+      url: 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
+      attr: 'Orthophotos &copy; IGN',
+      max: 19,
+    },
   };
   // zoom écran au-delà des tuiles natives : Leaflet agrandit les tuiles (maxNativeZoom)
   const MAX_ZOOM = 22;
 
-  function ensureBase(k: 'osm' | 'sat') {
+  function ensureBase(k: BaseKey) {
     if (!map || baseKey === k) return;
     baseKey = k;
     baseLayer?.remove();
     // tuiles natives jusqu'à `max`, agrandies au-delà (sinon la couche disparaît)
     baseLayer = L.tileLayer(TILES[k].url, {
       attribution: TILES[k].attr,
+      subdomains: TILES[k].subdomains ?? 'abc',
       maxNativeZoom: TILES[k].max,
       maxZoom: MAX_ZOOM,
     });
@@ -67,9 +82,10 @@
 
   function ensureStreetNames() {
     if (!map) return;
-    // Le fond Plan OSM affiche déjà ses propres noms. La couche transparente
-    // n'est utile que par-dessus le satellite.
-    if (!settings.value.showStreetNames || store.plan.base !== 'sat') {
+    // Plan OSM et hybride Google portent déjà leurs propres noms ; la couche
+    // transparente n'est utile que sur une imagerie nue (Esri, ortho IGN).
+    const b = store.plan.base;
+    if (!settings.value.showStreetNames || (b !== 'sat' && b !== 'ign')) {
       streetNamesLayer?.remove();
       streetNamesLayer = null;
       return;
@@ -761,6 +777,8 @@
   <div class="base-switch">
     <button class:active={store.plan.base === 'osm'} onclick={() => store.setBase('osm')}>Plan</button>
     <button class:active={store.plan.base === 'sat'} onclick={() => store.setBase('sat')}>Satellite</button>
+    <button class:active={store.plan.base === 'google'} onclick={() => store.setBase('google')}>Google</button>
+    <button class:active={store.plan.base === 'ign'} onclick={() => store.setBase('ign')}>IGN</button>
   </div>
 
   {#if shaping}

@@ -8,6 +8,8 @@
   const showTerrain = $derived(/^0\.5\.[0-5]$/.test(entry?.version ?? ''));
   // 0.5.6 : tracé réparti équidistant + étiquette de distance masquable
   const showSpread = $derived(entry?.version === '0.5.6');
+  // 0.7.0 : les quatre fonds de carte, la bascule est le sujet de l'illustration
+  const showBase = $derived(entry?.version === '0.7.0');
 
   /** Motif de QR décoratif, déterministe : aucun code n'est encodé ici. */
   const MODULES: [number, number][] = (() => {
@@ -35,7 +37,50 @@
     </header>
 
     <div class="body">
-      {#if showSpread}
+      {#if showBase}
+        <div class="illus" aria-hidden="true">
+          <svg class="bases" viewBox="0 0 160 92">
+            <!-- même emprise, quatre habillages : c'est le fond qui change, pas le plan -->
+            <g class="tile tile-plan">
+              <rect width="160" height="92" fill="#f2ece2" />
+              <rect x="88" y="6" width="34" height="24" rx="2" fill="#d9e4cf" />
+              <rect x="10" y="64" width="28" height="20" rx="2" fill="#e3dbcb" />
+              <path d="M0 60 L160 46" stroke="#fff" stroke-width="7" />
+              <path d="M48 0 L60 92" stroke="#fff" stroke-width="5" />
+            </g>
+            <g class="tile tile-sat">
+              <rect width="160" height="92" fill="#3d4a33" />
+              <rect x="88" y="6" width="34" height="24" rx="2" fill="#2b3a22" />
+              <rect x="10" y="64" width="28" height="20" rx="2" fill="#4a4436" />
+              <path d="M0 60 L160 46" stroke="#6d6b5b" stroke-width="6" />
+              <path d="M48 0 L60 92" stroke="#5d5e4e" stroke-width="4" />
+            </g>
+            <g class="tile tile-google">
+              <rect width="160" height="92" fill="#44503a" />
+              <rect x="88" y="6" width="34" height="24" rx="2" fill="#33401f" />
+              <rect x="10" y="64" width="28" height="20" rx="2" fill="#514a3c" />
+              <path d="M0 60 L160 46" stroke="#fff" stroke-width="6" />
+              <path d="M48 0 L60 92" stroke="#e8e4d8" stroke-width="4" />
+              <rect x="62" y="48" width="36" height="10" rx="5" fill="#fff" opacity="0.92" />
+              <text x="80" y="55.2">Rue</text>
+            </g>
+            <g class="tile tile-ign">
+              <rect width="160" height="92" fill="#7d8b62" />
+              <rect x="88" y="6" width="34" height="24" rx="2" fill="#8fa273" />
+              <rect x="10" y="64" width="28" height="20" rx="2" fill="#a8a189" />
+              <path d="M0 60 L160 46" stroke="#d8d2bf" stroke-width="5" />
+              <path d="M48 0 L60 92" stroke="#cfc9b6" stroke-width="3" />
+            </g>
+            <circle class="mark" cx="80" cy="46" r="4.5" />
+          </svg>
+          <div class="chips">
+            <span class="chip">Plan</span>
+            <span class="chip">Satellite</span>
+            <span class="chip">Google</span>
+            <span class="chip">IGN</span>
+          </div>
+        </div>
+      {:else if showSpread}
         <div class="illus" aria-hidden="true">
           <svg class="spread" viewBox="0 0 120 78">
             <path class="trace" d="M8 62 L48 22 L78 48 L112 28" pathLength="100" />
@@ -327,9 +372,102 @@
     .pin circle { opacity: 1; }
   }
 
+  /* ---- illustration animée : les quatre fonds de carte (0.7.0) ---- */
+  .illus .bases {
+    width: 148px;
+    height: 85px;
+    top: 42%;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+
+  .tile {
+    opacity: 0;
+    animation: baseFlash 8s ease-in-out infinite;
+  }
+
+  .tile-plan {
+    animation-delay: 0s;
+  }
+
+  .tile-sat {
+    animation-delay: 2s;
+  }
+
+  .tile-google {
+    animation-delay: 4s;
+  }
+
+  .tile-ign {
+    animation-delay: 6s;
+  }
+
+  .bases text {
+    fill: #2b2b2b;
+    font-size: 6px;
+    font-weight: 600;
+    text-anchor: middle;
+  }
+
+  /* le repère ne bouge pas : seul le fond change */
+  .mark {
+    fill: #fff;
+    stroke: #fca04b;
+    stroke-width: 2.5;
+  }
+
+  .chips {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 7px;
+    display: flex;
+    justify-content: center;
+    gap: 3px;
+    font-size: 9px;
+  }
+
+  .chip {
+    padding: 2px 6px;
+    border-radius: 999px;
+    color: #9a9a9a;
+    background: rgba(255, 255, 255, 0.06);
+    animation: chipOn 8s ease-in-out infinite;
+  }
+
+  .chip:nth-child(2) {
+    animation-delay: 2s;
+  }
+
+  .chip:nth-child(3) {
+    animation-delay: 4s;
+  }
+
+  .chip:nth-child(4) {
+    animation-delay: 6s;
+  }
+
+  @keyframes baseFlash {
+    0% { opacity: 0; }
+    2%, 23% { opacity: 1; }
+    25%, 100% { opacity: 0; }
+  }
+
+  @keyframes chipOn {
+    0% { color: #9a9a9a; background: rgba(255, 255, 255, 0.06); }
+    2%, 23% { color: #1f1f1f; background: #fca04b; }
+    25%, 100% { color: #9a9a9a; background: rgba(255, 255, 255, 0.06); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tile, .chip { animation: none; }
+    .tile-plan { opacity: 1; }
+    .chip:first-child { color: #1f1f1f; background: #fca04b; }
+  }
+
   .group {
-    margin: 10px 0 4px;
-    font-size: 11px;
+    margin: 10px 0 4px;    font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.4px;

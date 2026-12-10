@@ -261,6 +261,20 @@
         </div>
 
         <div class="row">
+          <span>Noms de commerces (Google)</span>
+          <button
+            class="switch"
+            aria-label="Afficher les noms de commerces sur le fond Google"
+            role="switch"
+            aria-checked={settings.value.showPoiLabels}
+            class:on={settings.value.showPoiLabels}
+            onclick={() => settings.set('showPoiLabels', !settings.value.showPoiLabels)}
+          >
+            <span></span>
+          </button>
+        </div>
+
+        <div class="row">
           <span>Étiquettes au survol</span>
           <button
             class="switch"

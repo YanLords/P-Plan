@@ -93,6 +93,8 @@ test('sanitizeSettings : données corrompues -> défauts, champs valides conserv
   assert.equal(badBase.defaultBase, 'osm');
   assert.equal(sanitizeSettings({ defaultBase: 'ign' }).defaultBase, 'ign', 'fonds ajoutés conservés');
   assert.equal(sanitizeSettings({ showStreetNames: false }).showStreetNames, false);
+  assert.equal(partial.showPoiLabels, true, 'noms de commerces activés par défaut');
+  assert.equal(sanitizeSettings({ showPoiLabels: false }).showPoiLabels, false);
 
   const custom = sanitizeSettings({ shortcuts: { select: '', artifice: 'k', marqueur: '!!' } });
   assert.equal(custom.shortcuts.select, '', 'touche volontairement vidée conservée');

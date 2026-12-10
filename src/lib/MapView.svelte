@@ -34,6 +34,8 @@
   let menu = $state<{ x: number; y: number; id: string | null; at: [number, number] } | null>(null);
   let measureMoved = false;
   let baseKey: BaseKey | null = null;
+  /** URL du fond courant : change aussi avec le réglage des noms de commerces (Google) */
+  let baseSig = '';
   let baseLayer: L.TileLayer | null = null;
   let streetNamesLayer: L.TileLayer | null = null;
 
@@ -65,15 +67,25 @@
   // zoom écran au-delà des tuiles natives : Leaflet agrandit les tuiles (maxNativeZoom)
   const MAX_ZOOM = 22;
 
+  function tilesFor(k: BaseKey) {
+    const t = TILES[k];
+    // Google : `lyrs=y` = hybride (imagerie + rues + noms de commerces incrustés),
+    // `lyrs=s` = imagerie nue ; les noms de rues viennent alors de la couche Esri.
+    if (k !== 'google' || settings.value.showPoiLabels) return t;
+    return { ...t, url: 'https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}' };
+  }
+
   function ensureBase(k: BaseKey) {
-    if (!map || baseKey === k) return;
+    const t = tilesFor(k);
+    if (!map || (baseKey === k && baseSig === t.url)) return;
     baseKey = k;
+    baseSig = t.url;
     baseLayer?.remove();
     // tuiles natives jusqu'à `max`, agrandies au-delà (sinon la couche disparaît)
-    baseLayer = L.tileLayer(TILES[k].url, {
-      attribution: TILES[k].attr,
-      subdomains: TILES[k].subdomains ?? 'abc',
-      maxNativeZoom: TILES[k].max,
+    baseLayer = L.tileLayer(t.url, {
+      attribution: t.attr,
+      subdomains: t.subdomains ?? 'abc',
+      maxNativeZoom: t.max,
       maxZoom: MAX_ZOOM,
     });
     baseLayer.addTo(map);
@@ -83,9 +95,10 @@
   function ensureStreetNames() {
     if (!map) return;
     // Plan OSM et hybride Google portent déjà leurs propres noms ; la couche
-    // transparente n'est utile que sur une imagerie nue (Esri, ortho IGN).
+    // transparente n'est utile que sur une imagerie nue (Esri, ortho IGN, Google sans commerces).
     const b = store.plan.base;
-    if (!settings.value.showStreetNames || (b !== 'sat' && b !== 'ign')) {
+    const bare = b === 'sat' || b === 'ign' || (b === 'google' && !settings.value.showPoiLabels);
+    if (!settings.value.showStreetNames || !bare) {
       streetNamesLayer?.remove();
       streetNamesLayer = null;
       return;
@@ -475,11 +488,13 @@
 
   $effect(() => {
     store.plan.base;
+    settings.value.showPoiLabels;
     if (map) ensureBase(store.plan.base);
   });
 
   $effect(() => {
     settings.value.showStreetNames;
+    settings.value.showPoiLabels;
     store.plan.base;
     if (map) ensureStreetNames();
   });
@@ -628,6 +643,7 @@
       overlay = null;
       draftGroup = null;
       baseKey = null;
+      baseSig = '';
       baseLayer = null;
       streetNamesLayer = null;
     };

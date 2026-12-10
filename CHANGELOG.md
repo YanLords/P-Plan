@@ -5,6 +5,15 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.7.1] — 2026-12-11
+
+### Ajouté
+
+- **Noms de commerces au choix** : un réglage (Réglages → Affichage → « Noms de commerces
+  (Google) ») retire les noms de magasins et autres points d'intérêt incrustés dans
+  l'hybride Google. La carte bascule alors sur l'imagerie nue (`lyrs=s`) et les noms de rues
+  reviennent par la couche transparente Esri, si « Noms de rues » est actif.
+
 ## [0.7.0] — 2026-12-10
 
 ### Ajouté

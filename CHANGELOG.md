@@ -5,6 +5,35 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.7.0] — 2026-12-10
+
+### Ajouté
+
+- **Quatre fonds de carte** : au plan OpenStreetMap et au satellite Esri s'ajoutent
+  l'**hybride Google** (imagerie, routes et noms incrustés dans la tuile) et l'**orthophoto
+  IGN** (open data Etalab, la référence en France sur un site de tir). Bascule d'un clic dans
+  le sélecteur de la carte, fond par défaut réglable dans les préférences.
+- **Inscription des cartes par QR (salons)** : l'organisateur ouvre un salon temporaire,
+  l'artificier scanne avec sa carte et son `sub` est inscrit sur le plan, sans copier-coller
+  de jeton. Salon fermé ou expiré (12 h) : l'inscription est refusée (410).
+- **Menu des cartes autorisées** : `GET /api/cards` liste les cartes connues (nom, rôles,
+  plans, dernier accès) ; la page 403 propose « M'inscrire avec ma carte » dès qu'un salon
+  est ouvert sur le plan.
+- **Journal du plan** : ouvertures, inscriptions, ajouts et retraits sont tracés
+  (5000 lignes, un an) et exposés par `GET /api/plans/:id/events`.
+
+### Modifié
+
+- Un seul type de fond (`BaseKey`, dans `elements.ts`) au lieu d'une union recopiée à quatre
+  endroits : un fond inconnu relu depuis un fichier de plan ou des réglages retombe sur le
+  plan OSM au lieu de casser la carte.
+- La couche transparente « noms de rues » ne s'active plus que sur une imagerie nue (Esri,
+  IGN) : inutile sur le plan OSM, redondante sur l'hybride Google qui porte déjà ses noms.
+
+### Corrigé
+
+- `Cargo.lock` : la version du crate `planfeu` était restée à 0.5.7 depuis le bump 0.6.0.
+
 ## [0.6.0] — 2026-12-03
 
 ### Ajouté

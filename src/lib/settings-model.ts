@@ -1,4 +1,5 @@
-import type { Kind, Tool } from './elements';
+import type { BaseKey, Kind, Tool } from './elements';
+import { BASE_KEYS } from './elements.ts';
 
 export type ToolKey = Tool;
 
@@ -108,7 +109,7 @@ export interface ToolSettings {
   version: 1;
   /** échelle de l'interface (1 = 100 %) */
   uiScale: number;
-  defaultBase: 'osm' | 'sat';
+  defaultBase: BaseKey;
   showRings: boolean;
   showLegend: boolean;
   showLabels: boolean;
@@ -278,7 +279,7 @@ export function sanitizeSettings(raw: unknown): ToolSettings {
   return {
     version: 1,
     uiScale: clampScale(src.uiScale ?? DEFAULT_SETTINGS.uiScale),
-    defaultBase: src.defaultBase === 'sat' ? 'sat' : 'osm',
+    defaultBase: BASE_KEYS.includes(src.defaultBase as BaseKey) ? (src.defaultBase as BaseKey) : 'osm',
     showRings: bool(src.showRings, DEFAULT_SETTINGS.showRings),
     showLegend: bool(src.showLegend, DEFAULT_SETTINGS.showLegend),
     showLabels: bool(src.showLabels, DEFAULT_SETTINGS.showLabels),

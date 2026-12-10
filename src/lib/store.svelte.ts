@@ -1,4 +1,4 @@
-import type { Kind, PElement, Plan, Tool } from './elements';
+import type { BaseKey, Kind, PElement, Plan, Tool } from './elements';
 import { KIND_META, canSpread, cloneElement, isKindTool, isShape, isZone, sanitizePlan } from './elements';
 import { History } from './history';
 import { evenPoints, repeatPoints, ringCentroid, snapDistance } from './geo';
@@ -151,7 +151,7 @@ class PlanStore {
     return true;
   }
 
-  setBase(base: 'osm' | 'sat') {
+  setBase(base: BaseKey) {
     this.plan.base = base;
   }
 

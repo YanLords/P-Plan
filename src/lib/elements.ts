@@ -59,6 +59,10 @@ export interface RemoteRef {
   to: number | null;
 }
 
+/** Fonds de carte disponibles, dans l'ordre d'affichage du sélecteur. */
+export const BASE_KEYS = ['osm', 'sat', 'google', 'ign'] as const;
+export type BaseKey = (typeof BASE_KEYS)[number];
+
 export interface Plan {
   version: 1;
   titre: string;
@@ -67,7 +71,7 @@ export interface Plan {
   date: string;
   center: [number, number];
   zoom: number;
-  base: 'osm' | 'sat';
+  base: BaseKey;
   elements: PElement[];
   remote?: RemoteRef;
 }
@@ -176,6 +180,8 @@ export function sanitizePlan(p: Plan): Plan {
   const plan: Plan = {
     ...p,
     site: String(p.site ?? ''),
+    // fond inconnu (plan d'une version plus récente, fichier bricolé) : Plan OSM
+    base: BASE_KEYS.includes(p.base as BaseKey) ? (p.base as BaseKey) : 'osm',
     elements: (p.elements ?? []).filter((el) => !!el && KNOWN_KINDS.includes(el.kind)),
   };
   const remote = sanitizeRemote(p.remote);

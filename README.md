@@ -20,7 +20,8 @@ distances de sécurité, export PDF A4.
 
 ### Carte et positionnement
 
-Fond **plan** (OpenStreetMap) ou **satellite** (Esri World Imagery), zoom / déplacement,
+Fond **plan** (OpenStreetMap), **satellite** (Esri World Imagery), **hybride Google** ou
+**orthophoto IGN**, zoom / déplacement,
 échelle métrique, et barre de recherche d'adresse (Base Adresse Nationale, puis Nominatim
 hors France) qui recentre la carte sur le lieu trouvé.
 
@@ -139,7 +140,7 @@ Toutes les touches d'outil sont modifiables dans **Réglages → Raccourcis clav
 - La recherche d'adresse interroge un service en ligne (adresse.data.gouv.fr, Nominatim) :
   la carte et les tuiles demandent le réseau. Le PDF exporté, lui, reste consultable hors ligne.
 - Pas de gestion multi-plans dans une session, pas d'i18n.
-- Un seul fond par plan (plan ou satellite).
+- Un seul fond par plan (plan, satellite, hybride Google ou orthophoto IGN).
 
 ## Stack
 

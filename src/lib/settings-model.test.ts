@@ -91,6 +91,7 @@ test('sanitizeSettings : données corrompues -> défauts, champs valides conserv
 
   const badBase = sanitizeSettings({ defaultBase: 'ignoré' });
   assert.equal(badBase.defaultBase, 'osm');
+  assert.equal(sanitizeSettings({ defaultBase: 'ign' }).defaultBase, 'ign', 'fonds ajoutés conservés');
   assert.equal(sanitizeSettings({ showStreetNames: false }).showStreetNames, false);
 
   const custom = sanitizeSettings({ shortcuts: { select: '', artifice: 'k', marqueur: '!!' } });

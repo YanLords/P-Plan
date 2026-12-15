@@ -162,6 +162,16 @@ export const PATHS: Partial<Record<Kind, string>> = {
 
 export const isZone = (kind: Kind) => KIND_META[kind].shape === 'zone';
 
+/** Insère un sommet dans un tracé (index borné) : base de l'édition d'un tracé terminé. */
+export function insertRingVertex(
+  ring: [number, number][],
+  index: number,
+  at: [number, number]
+): [number, number][] {
+  const i = Math.min(Math.max(0, index), ring.length);
+  return [...ring.slice(0, i), at, ...ring.slice(i)];
+}
+
 /** barriérage ou zone : éléments tracés au clic (pas un simple point). */
 export const isShape = (kind: Kind) => KIND_META[kind].shape !== 'point';
 

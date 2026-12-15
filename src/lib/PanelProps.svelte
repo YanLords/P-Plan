@@ -1,6 +1,6 @@
 <script lang="ts">
   import { store } from './store.svelte';
-  import { KIND_META, colorOf, isZone } from './elements';
+  import { KIND_META, colorOf, isShape, isZone } from './elements';
   import { isTintable } from './icons';
   import { formatCoord, formatMeters, ringArea, ringLength } from './geo';
 
@@ -105,6 +105,19 @@
           {isZone(el.kind) ? 'glissez les poignées, ou l’icône pour déplacer toute la zone' : 'glissez les poignées sur la carte'}
         </span>
       </div>
+      {#if !el.pointMode && isShape(el.kind)}
+        <button
+          class="resume"
+          onclick={() => store.continueShape(el.id)}
+          title="Cliquez sur la carte pour prolonger le tracé ; Entrée ou double-clic pour terminer, Échap pour annuler"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z" />
+            <path d="M13.5 6.5 17 10" />
+          </svg>
+          Poursuivre le tracé
+        </button>
+      {/if}
     {/if}
 
     <label>
@@ -313,6 +326,31 @@
   .gps button {
     color: var(--text-muted);
     font-size: 13px;
+  }
+
+  /* action principale du panneau : reprendre un tracé terminé */
+  .resume {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 40%, transparent);
+    transition: filter 0.12s, transform 0.12s;
+  }
+
+  .resume:hover {
+    filter: brightness(1.07);
+  }
+
+  .resume:active {
+    transform: translateY(1px);
   }
 
   .danger {

@@ -15,6 +15,7 @@
     isZone,
     TOOL_ORDER,
     type BaseKey,
+    type Kind,
     type PElement,
   } from './elements';
   import { kindIcon } from './icons';
@@ -141,6 +142,9 @@
 
   const handleIcon = () =>
     L.divIcon({ className: 'pf-handle-wrap', html: '<div class="pf-handle"></div>', iconSize: [11, 11], iconAnchor: [5.5, 5.5] });
+
+  const addIcon = () =>
+    L.divIcon({ className: 'pf-add-wrap', html: '<div class="pf-add"></div>', iconSize: [14, 14], iconAnchor: [7, 7] });
 
   const radiusIcon = () =>
     L.divIcon({
@@ -280,7 +284,7 @@
           });
           if (!settings.value.showLabels) shape.unbindTooltip();
         }
-        if (sel) {
+        if (sel && store.continuing !== e.id) {
           e.ring.forEach((p, idx) => {
             const h = L.marker(p, { icon: handleIcon(), draggable: true, zIndexOffset: 600 }).addTo(overlay!);
             handles.push(h);
@@ -291,6 +295,33 @@
               draw();
             });
           });
+
+          // Un point d'insertion au milieu de chaque segment : glissé (ou cliqué) il
+          // ajoute un sommet. Sur le dernier segment d'une voie, l'ajout se fait en
+          // queue : le tracé terminé se reprend et se prolonge.
+          const ring = e.ring;
+          const segments = isZone(e.kind) ? ring.length : ring.length - 1;
+          for (let idx = 0; idx < segments; idx++) {
+            const a = ring[idx];
+            const b = ring[(idx + 1) % ring.length];
+            const mid: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+            const add = L.marker(mid, { icon: addIcon(), draggable: true, zIndexOffset: 590 }).addTo(overlay!);
+            add.bindTooltip('Glisser pour ajouter un point', { direction: 'top', offset: [0, -10], opacity: 0.95 });
+            let done = false;
+            const insert = (at: [number, number]) => {
+              if (done) return;
+              done = true;
+              store.insertVertex(e.id, idx + 1, at);
+            };
+            add.on('dragend', () => {
+              const ll = add.getLatLng();
+              insert([ll.lat, ll.lng]);
+            });
+            add.on('click', (ev) => {
+              L.DomEvent.stopPropagation(ev);
+              insert(mid);
+            });
+          }
         }
       }
 
@@ -446,9 +477,11 @@
     const pts = store.draft;
     if (!pts.length) return;
     const isZoneDraft = isKindTool(store.tool) && isZone(store.tool);
-    const toolColor = !isKindTool(store.tool)
-      ? KIND_META.zone_perso.color
-      : KIND_META[store.tool].color;
+    const toolColor = store.continuing
+      ? colorOf(store.selected ?? { kind: store.tool as Kind })
+      : !isKindTool(store.tool)
+        ? KIND_META.zone_perso.color
+        : KIND_META[store.tool].color;
     if (pts.length > 1) {
       (isZoneDraft
         ? L.polygon(pts, { color: toolColor, weight: 2, dashArray: '6 4', fillOpacity: 0.1 })
@@ -650,8 +683,13 @@
   });
 
   const shaping = $derived(store.drawsShape);
+  /** L'élément visé porte un tracé (et non un simple point) : il peut être prolongé. */
+  const hasRing = (id: string | null) =>
+    !!id && !!store.plan.elements.find((e) => e.id === id)?.ring?.length;
   const hint = $derived(
-    store.tool === 'regle'
+    store.continuing
+      ? 'Cliquez sur la carte pour prolonger le tracé · Entrée ou double-clic pour terminer · Échap pour annuler'
+      : store.tool === 'regle'
       ? 'Glissez pour mesurer une distance · Échap pour effacer'
       : store.tool === 'select'
         ? 'Cliquez un élément pour l’éditer · glissez pour déplacer'
@@ -845,6 +883,18 @@
   {#if menu}
     <div class="menu" style="left:{menu.x}px; top:{menu.y}px" role="menu">
       {#if menu.id}
+        {#if hasRing(menu.id)}
+          <button
+            role="menuitem"
+            onclick={() => {
+              const id = menu?.id;
+              if (id) store.continueShape(id);
+              closeMenu();
+            }}
+          >
+            Poursuivre le tracé
+          </button>
+        {/if}
         <button role="menuitem" onclick={() => { store.duplicate(menu?.id ?? null); closeMenu(); }}>
           Dupliquer <kbd>⌘D</kbd>
         </button>

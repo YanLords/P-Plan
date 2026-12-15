@@ -5,6 +5,24 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.7.3] — 2026-12-10
+
+### Ajouté
+
+- **Reprendre un tracé terminé** : un barriérage, une voie d’accès secours, une zone ou une
+  barge se prolonge désormais après coup. Le panneau de l’élément sélectionné propose un
+  bouton **« Poursuivre le tracé »** (aussi dans le menu contextuel) : les sommets existants
+  deviennent le tracé en cours, chaque clic sur la carte en ajoute à la suite, **Entrée** ou
+  **double-clic** l’enregistre, **Échap** l’annule sans rien modifier.
+- **Points d’insertion** : sur un tracé sélectionné, un point discret apparaît au milieu de
+  chaque segment. Le glisser (ou le cliquer) ajoute un sommet à cet endroit ; sur une voie ou
+  un barriérage, celui du dernier segment s’ajoute en queue de tracé.
+
+### Modifié
+
+- Le bouton « Poursuivre le tracé » est mis en avant (pleine largeur, fond accent, icône) :
+  c’est l’action principale du panneau dès qu’un tracé est sélectionné.
+
 ## [0.7.2] — 2026-12-10
 
 ### Corrigé

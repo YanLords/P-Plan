@@ -1,5 +1,5 @@
 import type { BaseKey, Kind, PElement, Plan, Tool } from './elements';
-import { KIND_META, canSpread, cloneElement, isKindTool, isShape, isZone, sanitizePlan } from './elements';
+import { KIND_META, canSpread, cloneElement, insertRingVertex, isKindTool, isShape, isZone, sanitizePlan } from './elements';
 import { History } from './history';
 import { evenPoints, repeatPoints, ringCentroid, snapDistance } from './geo';
 import { settings } from './settings.svelte';
@@ -32,6 +32,19 @@ function loadLocal(): Plan {
   return emptyPlan();
 }
 
+/** Le tracé a changé : l'icône d'une zone reste à son centre, celle d'un tracé
+ *  (voie de sortie, barriérage) colle son premier point. */
+function syncAnchor(el: PElement) {
+  if (!el.ring?.length) return;
+  if (isZone(el.kind)) {
+    const [lat, lng] = ringCentroid(el.ring);
+    el.lat = lat;
+    el.lng = lng;
+  } else {
+    [el.lat, el.lng] = el.ring[0];
+  }
+}
+
 class PlanStore {
   plan = $state<Plan>(loadLocal());
   tool = $state<Tool>('select');
@@ -44,6 +57,8 @@ class PlanStore {
   rev = $state(0);
   /** presse-papier interne (⌘C / ⌘V) : un élément copié, prêt à être collé */
   clipboard = $state<PElement | null>(null);
+  /** élément dont on reprend le tracé (id) : les clics prolongent sa suite de sommets */
+  continuing = $state<string | null>(null);
 
   #hist = new History(JSON.stringify(loadLocal()));
 
@@ -75,6 +90,7 @@ class PlanStore {
     this.plan = JSON.parse(json) as Plan;
     this.selection = null;
     this.draft = [];
+    this.continuing = null;
     this.#syncFlags();
   }
 
@@ -103,6 +119,7 @@ class PlanStore {
   setTool(t: Tool) {
     this.tool = t;
     this.draft = [];
+    this.continuing = null;
     if (t !== 'select') this.selection = null;
   }
 
@@ -226,6 +243,19 @@ class PlanStore {
     this.draft = [...this.draft, at];
   }
 
+  /** Reprend un tracé terminé : ses sommets deviennent le tracé en cours, les clics
+   *  sur la carte l'allongent, Entrée / double-clic l'enregistre. */
+  continueShape(id: string): boolean {
+    const el = this.plan.elements.find((e) => e.id === id);
+    if (!el?.ring?.length || el.pointMode || !isShape(el.kind)) return false;
+    this.continuing = id;
+    this.draft = el.ring.map((p) => [...p] as [number, number]);
+    this.publicIcon = false;
+    this.tool = el.kind;
+    this.selection = id;
+    return true;
+  }
+
   /** Déplace un sommet du tracé en cours, sans terminer le tracé. */
   updateDraftVertex(index: number, at: [number, number]) {
     if (!this.draft[index]) return;
@@ -242,6 +272,23 @@ class PlanStore {
   /** Termine le tracé en cours : crée le barriérage (≥2 pts) ou la zone (≥3 pts). */
   finishDraft(): boolean {
     const ring = this.draft;
+    // reprise d'un tracé terminé : on remplace ses sommets au lieu d'en créer un autre
+    if (this.continuing) {
+      const el = this.plan.elements.find((e) => e.id === this.continuing);
+      if (!el?.ring) {
+        this.cancelDraft();
+        return false;
+      }
+      if (ring.length < (isZone(el.kind) ? 3 : 2)) return false;
+      this.continuing = null;
+      this.draft = [];
+      this.tool = 'select';
+      el.ring = ring.map((p) => [...p] as [number, number]);
+      syncAnchor(el);
+      this.selection = el.id;
+      this.touch();
+      return true;
+    }
     const kind: Kind | null =
       isKindTool(this.tool) && (isShape(this.tool) || (canSpread(this.tool) && this.spreadTrace))
         ? this.tool
@@ -292,6 +339,11 @@ class PlanStore {
 
   cancelDraft() {
     this.draft = [];
+    // sortie de la reprise : retour à la sélection, le tracé d'origine est intact
+    if (this.continuing) {
+      this.continuing = null;
+      this.tool = 'select';
+    }
   }
 
   moveTo(id: string, at: [number, number]) {
@@ -314,15 +366,16 @@ class PlanStore {
     const el = this.plan.elements.find((e) => e.id === id);
     if (!el?.ring?.[index]) return;
     el.ring[index] = at;
-    // le sommet a bougé : l'icône de la zone reste au centre, celle d'un tracé
-    // (voie de sortie, barriérage) colle son premier point
-    if (isZone(el.kind)) {
-      const [lat, lng] = ringCentroid(el.ring);
-      el.lat = lat;
-      el.lng = lng;
-    } else {
-      [el.lat, el.lng] = el.ring[0];
-    }
+    syncAnchor(el);
+  }
+
+  /** Insère un sommet dans un tracé terminé (prolonge une voie, découpe une zone). */
+  insertVertex(id: string, index: number, at: [number, number]) {
+    const el = this.plan.elements.find((e) => e.id === id);
+    if (!el?.ring) return;
+    el.ring = insertRingVertex(el.ring, index, at);
+    syncAnchor(el);
+    this.touch();
   }
 
   /** Rayon de sécurité (m) réglé à la souris : 1 m près < 25 m, pas de 5 m ensuite. */
@@ -343,6 +396,7 @@ class PlanStore {
     const el = this.plan.elements.find((e) => e.id === id);
     this.plan.elements = this.plan.elements.filter((e) => e.id !== id);
     if (this.selection === id) this.selection = null;
+    if (this.continuing === id) this.cancelDraft();
   }
 
   newPlan() {

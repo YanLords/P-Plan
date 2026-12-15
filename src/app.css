@@ -82,6 +82,7 @@ textarea {
 /* ---- Marqueurs Leaflet (HTML injecté : styles non scopés obligatoires) ---- */
 .pf-pin-wrap,
 .pf-handle-wrap,
+.pf-add-wrap,
 .pf-radius-wrap,
 .pf-arrow-wrap {
   background: none;
@@ -148,6 +149,24 @@ textarea {
   background: #fff;
   border: 2px solid #1a1a1a;
   cursor: move;
+}
+
+/* point d'insertion : discret, au milieu de chaque segment d'un tracé sélectionné */
+.pf-add {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  border: 2px dashed #1a1a1a;
+  cursor: copy;
+  box-sizing: border-box;
+  opacity: 0.75;
+}
+
+.pf-add:hover {
+  opacity: 1;
+  background: #fff;
+  border-style: solid;
 }
 
 /* poignée de réglage du rayon de sécurité */
